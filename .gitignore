@@ -1,0 +1,9 @@
+node_modules/
+*.tsbuildinfo
+.env
+
+# 抓取数据
+data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm

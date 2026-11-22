@@ -1,0 +1,21 @@
+{
+  "name": "agent-harness",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "最小 agent harness：事件溯源会话、Agent、ReAct 循环、工具注册表与 DeepSeek 适配层",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "test": "node --test 'test/*.test.ts'",
+    "typecheck": "tsc -p tsconfig.json",
+    "crawl": "node src/crawler/cli.ts",
+    "chat": "node src/cli.ts",
+    "tui": "node src/tui/main.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}

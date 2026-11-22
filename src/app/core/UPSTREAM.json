@@ -1,0 +1,34 @@
+{
+  "upstream": {
+    "repository": "https://github.com/deepseek-ai/deepseek-harness",
+    "commit": "39163dd30f703a79079e2d2446545cff3c453738",
+    "commitDate": "2026-11-13",
+    "commitSubject": "Merge pull request #8422 from deepseek-harness/worktree-sync-release-dsh-0.2.2-rc.3-to-master",
+    "license": "MIT"
+  },
+  "relationship": "Trimmed derivative. The module layout, public concepts, event names and invariants are taken from the upstream core packages; implementations are reduced and rewritten against dependency-free Node APIs to remove internal packages such as Cordis, branding and protocol libraries. Not a verbatim copy. The commit above is the reference snapshot.",
+  "mapping": {
+    "src/app/core/agent": "packages/core/agent",
+    "src/app/core/agent-loop": "packages/core/agent-loop",
+    "src/app/core/llm": "packages/llm",
+    "src/app/core/scope": "packages/core/scope",
+    "src/app/core/session": "packages/core/session",
+    "src/app/core/system-prompt": "packages/core/system-prompt",
+    "src/app/core/tools": "packages/core/tools"
+  },
+  "intentionalSimplifications": [
+    "No Cordis context, services, dependency injection, per-agent scope or Agent factory.",
+    "No long-lived agent runtime or inbox; a turn is started explicitly with runTurn().",
+    "No streaming responses, retries or request/context events.",
+    "Tools execute sequentially in model order; no batch/PTC executor, presentation layer, cooperative timeouts or full JSON Schema validation.",
+    "The system prompt is assembled from ordered sections with simple {{variable}} substitution; no runtime facts, tool-schema sources or agent/global override layers.",
+    "Sessions live in memory; persistence is an explicit snapshot/restore handoff.",
+    "No compaction, token accounting, attachment handling, approval flow, sandbox or subagents."
+  ],
+  "retainedInvariants": [
+    "The event log is the only source of truth; model history is projected from it.",
+    "The latest request/header snapshot reconstructs every request envelope.",
+    "Every tool/call is paired with a tool/result, including failures and recovery results.",
+    "Open turns are closed on crash recovery, cancellation and fork."
+  ]
+}
