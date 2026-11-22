@@ -2,9 +2,21 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import type { SessionEvent } from '../src/index.ts'
-import { clipSegments, paint, seg, segmentWidth, textWidth, wrapSegments, theme } from '../src/tui/ansi.ts'
+import {
+  clipSegments,
+  currentTheme,
+  paint,
+  seg,
+  segmentWidth,
+  setTheme,
+  textWidth,
+  theme,
+  themeNames,
+  themes,
+  wrapSegments,
+} from '../src/tui/ansi.ts'
 import { parseInline, renderMarkdown } from '../src/tui/markdown.ts'
-import { entryLines, formatMs, parseKeys } from '../src/tui/app.ts'
+import { entryLines, formatMs, parseKeys, toolRow } from '../src/tui/app.ts'
 import { TranscriptProjector } from '../src/tui/transcript.ts'
 
 test('textWidth：东亚字符占两格，组合符号不占格', () => {
@@ -66,7 +78,7 @@ test('parseInline：加粗、行内代码、链接与裸链接分别上色', () 
   assert.equal(parseInline('`code`')[0]?.style, theme.code)
 })
 
-test('renderMarkdown：标题、列表、代码围栏、引用都带样式', () => {
+test('renderMarkdown：标题、列表、代码块加框、引用都带样式', () => {
   const source = [
     '## 结论',
     '',
@@ -85,9 +97,49 @@ test('renderMarkdown：标题、列表、代码围栏、引用都带样式', () 
   assert.ok(painted.some(line => line.includes(theme.heading) && line.includes('结论')))
   assert.ok(painted.some(line => line.includes('•')))
   assert.ok(painted.some(line => line.includes('1.')))
-  assert.ok(painted.some(line => line.includes('│')))
+  // 引用块用 ▎ 竖线，正文字色走 quote（无样式的段被换成 quote 样式）。
+  const quote = painted.find(line => line.includes('引用一句')) ?? ''
+  assert.ok(quote.includes('▎') && quote.includes(theme.quote), quote)
+  // 代码块整块加框：顶栏带语言名，正文左右竖线，底栏封口。
+  assert.ok(painted.some(line => line.includes('╭─ json') && line.includes('╮')), painted.join('\n'))
   assert.ok(painted.some(line => line.includes(theme.code) && line.includes('"ok"')))
+  assert.ok(painted.some(line => line.includes('╰') && line.includes('╯')), painted.join('\n'))
+  assert.equal(painted.some(line => line.includes('```')), false, '围栏符号不该再出现在屏幕上')
   for (const line of lines) assert.ok(segmentWidth(line) <= 60)
+})
+
+test('renderMarkdown：代码块未闭合也照常成框，不吞掉内容', () => {
+  const lines = renderMarkdown('前文\n```sh\nnpm test', 24).map(line => paint(line))
+  assert.ok(lines.some(line => line.includes('╭─ sh')))
+  assert.ok(lines.some(line => line.includes('npm test')))
+  assert.ok(lines.some(line => line.includes('╯')))
+})
+
+test('renderMarkdown：框的每一行都占满整宽，缩进只砍公共部分', () => {
+  const width = 50
+  const source = [
+    '```java',
+    '    public class Hello {',
+    '        if (a) {',
+    '            b()',
+    '        }',
+    '    }',
+    '```',
+  ].join('\n')
+  const rows = renderMarkdown(source, width)
+  const text = (line: (typeof rows)[number]): string => line.map(s => s.text).join('')
+  const boxed = rows.filter(line => /^[╭│╰]/.test(text(line)))
+
+  // 顶栏、正文、底栏必须同宽，否则右边界参差一列。
+  assert.equal(boxed.length, 7)
+  for (const line of boxed) assert.equal(segmentWidth(line), width, JSON.stringify(text(line)))
+
+  const inner = boxed
+    .filter(line => text(line).startsWith('│'))
+    .map(line => text(line).replace(/^│ /, '').replace(/│$/, '').trimEnd())
+  assert.equal(inner[0], 'public class Hello {')
+  assert.equal(inner[2], '        b()', '相对缩进要保留，只能砍掉 4 空格公共缩进')
+  assert.equal(inner[4], '}')
 })
 
 test('parseKeys：控制键、转义序列与普通文本各自成键', () => {
@@ -215,4 +267,90 @@ test('TranscriptProjector：clear 后重新投影，不会留下旧会话的行'
   projector.clear()
   assert.equal(projector.entries().length, 0)
   assert.equal(entryLines(projector.entries(), 40, 1).length, 0)
+})
+
+test('themes：三套主题的语义位对齐，mono 里不许出现颜色码', () => {
+  const keys = Object.keys(themes.dark).sort()
+  assert.deepEqual(themeNames, ['dark', 'light', 'mono'])
+  for (const name of themeNames) {
+    assert.deepEqual(Object.keys(themes[name]).sort(), keys, `${name} 与 dark 的语义位不一致`)
+  }
+  for (const [key, style] of Object.entries(themes.mono)) {
+    assert.equal(/3[0-7]m|4[0-7]m|9[0-7]m|38;2|48;2/.test(style), false, `mono.${key} 出现了颜色：${style}`)
+  }
+})
+
+test('setTheme：就地改写 theme，导入过它的渲染代码下一帧跟着变', () => {
+  assert.equal(currentTheme(), 'dark')
+  const userStyle = theme.user
+  try {
+    setTheme('light')
+    assert.equal(currentTheme(), 'light')
+    assert.notEqual(theme.user, userStyle)
+  } finally {
+    setTheme('dark')
+  }
+  assert.equal(currentTheme(), 'dark')
+  assert.equal(theme.user, userStyle)
+})
+
+test('换主题不动布局：同一段回答在两套主题下每行宽度一致', () => {
+  const source = ['## 标题', '', '- 项目一', '```json', '{"ok": true}', '```'].join('\n')
+  const widths = renderMarkdown(source, 40).map(line => segmentWidth(line)).join(',')
+  try {
+    setTheme('mono')
+    assert.equal(renderMarkdown(source, 40).map(line => segmentWidth(line)).join(','), widths)
+  } finally {
+    setTheme('dark')
+  }
+})
+
+test('toolRow：完成行的耗时右对齐成列，超长名称也不会挤掉耗时', () => {
+  const done = {
+    kind: 'tool',
+    callId: 'c1',
+    name: 'web-search',
+    args: '{"query":"x"}',
+    startedAt: 1000,
+    endedAt: 1388,
+    isError: false,
+    summary: '',
+  } as const
+  const row = toolRow(done, 1500, 40)
+  assert.equal(segmentWidth(row), 40, paint(row))
+  assert.equal(row.at(-1)?.text, '388 ms')
+  assert.equal(row.at(-2)?.text.trim().length, 0, '耗时前面必须是补齐用的空格')
+
+  const longName = { ...done, name: '一个非常长的工具名称用来验证裁剪不会把耗时挤掉' }
+  const narrow = toolRow(longName, 1500, 24)
+  assert.ok(segmentWidth(narrow) <= 24, paint(narrow))
+  assert.equal(narrow.at(-1)?.text, '388 ms')
+
+  const running = toolRow({ ...done, endedAt: null }, 1500, 40)
+  assert.equal(running.some(part => part.text.includes('ms')), false, '运行中的行不该有耗时')
+  assert.ok(paint(running).includes('●'))
+})
+
+test('entryLines：命令输出走提示块，失败的工具摘要整行标红', () => {
+  const rows = entryLines(
+    [
+      { kind: 'notice', text: '第一行\n第二行' },
+      {
+        kind: 'tool',
+        callId: 'c2',
+        name: 'fetch_page',
+        args: '',
+        startedAt: 0,
+        endedAt: 10,
+        isError: true,
+        summary: '工具执行失败：ENOTFOUND',
+      },
+    ],
+    60,
+    20,
+  )
+  assert.ok(rows.some(row => row.includes('▎') && row.includes('第一行')), rows.join('\n'))
+  assert.ok(rows.some(row => row.includes('▎') && row.includes('第二行')), rows.join('\n'))
+  const failed = rows.find(row => row.includes('ENOTFOUND')) ?? ''
+  assert.ok(failed.includes('↳') && failed.includes(theme.error), failed)
 })

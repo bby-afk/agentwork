@@ -6,7 +6,7 @@
  * 上层拼接成终端输出；不产生任何 ANSI 之外的副作用，因此可以离线单测。
  */
 
-import { clipSegments, seg, theme, wrapSegments, type Segment } from './ansi.ts'
+import { clipSegments, padSegments, seg, textWidth, theme, wrapSegments, type Segment } from './ansi.ts'
 
 /** 行内标记；命名分组方便按类型取内容。 */
 const INLINE =
@@ -61,6 +61,20 @@ const QUOTE = /^>\s?/
 const RULE = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/
 
 /**
+ * 按最小公共缩进整体左移，保留代码块内部的相对缩进。
+ * 逐行砍前导空格会把 `if` 里的嵌套抹平，所以只能砍公共部分。
+ */
+function dedent(block: readonly string[]): string[] {
+  let common = Number.POSITIVE_INFINITY
+  for (const line of block) {
+    if (line.trim().length === 0) continue
+    common = Math.min(common, /^ */.exec(line)?.[0].length ?? 0)
+  }
+  if (!Number.isFinite(common) || common === 0) return [...block]
+  return block.map(line => line.slice(common))
+}
+
+/**
  * 渲染一段 Markdown 为样式行。
  * @param source - 模型回复原文。
  * @param width - 可用列数。
@@ -69,8 +83,25 @@ const RULE = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/
 export function renderMarkdown(source: string, width: number): Segment[][] {
   const lines: Segment[][] = []
   const body = source.replace(/\r\n?/g, '\n')
-  let fence: string | null = null
-  let inFence = false
+  let fence: { readonly marker: string; readonly lang: string } | null = null
+  const fenceBody: string[] = []
+
+  /** 收尾代码块：整块缓冲后一次加框，比原来裸写 ``` 两行好认，也不会漏掉未闭合的块。 */
+  const flushFence = (): void => {
+    if (fence === null) return
+    const { lang } = fence
+    const title = lang.length === 0 ? '代码' : lang
+    const head = `╭─ ${title} `
+    lines.push([seg(`${head}${'─'.repeat(Math.max(0, width - textWidth(head) - 1))}╮`, theme.meta)])
+    // 左边界 `│ ` 占 2 格、右边界 `│` 占 1 格，正文段要留 width-1 才凑满整宽。
+    for (const code of dedent(fenceBody)) {
+      const row = padSegments(clipSegments([seg('│ ', theme.meta), seg(code, theme.code)], width - 1), width - 1)
+      lines.push([...row, seg('│', theme.meta)])
+    }
+    lines.push([seg(`╰${'─'.repeat(Math.max(0, width - 2))}╯`, theme.meta)])
+    fenceBody.length = 0
+    fence = null
+  }
 
   const push = (segments: readonly Segment[], indent: number): void => {
     const padded: Segment[] = indent === 0 ? [] : [seg(' '.repeat(indent), theme.meta)]
@@ -80,20 +111,17 @@ export function renderMarkdown(source: string, width: number): Segment[][] {
   for (const raw of body.split('\n')) {
     const line = raw.trimEnd()
 
-    if (inFence) {
-      if (line.trimStart().startsWith(fence ?? '```')) {
-        inFence = false
-        lines.push([seg('```', theme.meta)])
+    if (fence !== null) {
+      if (line.trimStart().startsWith(fence.marker)) {
+        flushFence()
         continue
       }
-      lines.push(clipSegments([seg('  ' + line, theme.code)], width))
+      fenceBody.push(line)
       continue
     }
-    const fenceOpen = /^(\s*)(```|~~~)/.exec(line)
+    const fenceOpen = /^(\s*)(```|~~~)[ \t]*(.*)$/.exec(line)
     if (fenceOpen !== null) {
-      fence = fenceOpen[2] ?? '```'
-      inFence = true
-      lines.push([seg(fence, theme.meta)])
+      fence = { marker: fenceOpen[2] ?? '```', lang: (fenceOpen[3] ?? '').trim() }
       continue
     }
 
@@ -117,7 +145,10 @@ export function renderMarkdown(source: string, width: number): Segment[][] {
 
     const quote = QUOTE.exec(line)
     if (quote !== null) {
-      push([seg('│ ', theme.meta), ...parseInline(line.slice((quote[0] ?? '> ').length))], 0)
+      const inner = parseInline(line.slice((quote[0] ?? '> ').length)).map(
+        part => seg(part.text, part.style.length === 0 ? theme.quote : part.style),
+      )
+      push([seg('▎ ', theme.quote), ...inner], 0)
       continue
     }
 
@@ -134,6 +165,8 @@ export function renderMarkdown(source: string, width: number): Segment[][] {
     push(parseInline(line), 0)
   }
 
+  // 正文里未闭合的围栏也要收尾，否则整块会被吞掉。
+  flushFence()
   // 尾部多余空行去掉，保证回答块之间只留一行空隙。
   while (lines.length > 0 && lines[lines.length - 1]?.length === 0) lines.pop()
   return lines

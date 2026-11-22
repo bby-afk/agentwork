@@ -6,11 +6,11 @@
 
 | 文件 | 职责 |
 | --- | --- |
-| `ansi.ts` | 终端原语：SGR 样式、备用屏控制、显示宽度与按宽度折行（东亚字占两格） |
+| `ansi.ts` | 终端原语：SGR 样式、三套主题（dark/light/mono）与主题切换、备用屏控制、显示宽度与按宽度折行（东亚字占两格） |
 | `markdown.ts` | 把模型回复渲染成样式行：标题、列表、围栏代码、引用、加粗/代码/链接 |
 | `transcript.ts` | 会话事件 → 屏幕条目的投影（`user` / `answer` / `tool` / `notice`） |
 | `app.ts` | 交互循环：raw mode 按键、60ms 轮询事件、逐帧重绘、取消与待处理队列 |
-| `main.ts` | 入口：读 `.env`、按 `--preset` 绑定能力集合、装配模型客户端、检查 TTY |
+| `main.ts` | 入口：读 `.env`、按 `--preset` 绑定能力集合、按 `--theme` 定配色、装配模型客户端、检查 TTY |
 
 ## 关键设计
 
@@ -26,6 +26,9 @@
 - **preset 写在状态栏，切换有门槛**。状态栏第二字段就是当前能力集合（`deepseek/deepseek-chat · standard · …`）；
   `/preset switch <id>` 只在会话还没开过轮时生效，否则屏幕上直接回注册表给的拒绝原因，不会悄悄换。
 - **东亚宽度**。换行按显示宽度算，中文没有空格也能折行，长 URL 硬切且绝不越界。
+- **主题只换颜色，不换布局**。`ansi.ts` 里三套主题按同一组语义键（`user`/`toolDone`/`meta`…）取值，
+  `setTheme` 就地改写导出的 `theme` 对象，所以下一帧所有渲染代码自动跟着变；`mono` 只用粗细/斜体/下划线/反白，
+  在没有真彩色的终端里也不会糊。切换后同一段回答的每行宽度与切换前一致，这是单测里显式断言过的。
 
 ## 按键
 
@@ -37,6 +40,6 @@
 | `Ctrl+D` | 输入为空时退出 |
 | `↑`/`↓`、`PgUp`/`PgDn` | 滚动历史 |
 | `Ctrl+L` | 重绘 |
-| `/help` `/preset` `/tools` `/history` `/events` `/reset` `/quit` | 命令；`/preset` 后接 `list`、`show <id>`、`switch <id>` |
+| `/help` `/preset` `/theme` `/tools` `/history` `/events` `/reset` `/quit` | 命令；`/preset`、`/theme` 后接 `list` 看名册，`/preset switch <id>` 换能力集合 |
 
 非 TTY 环境（管道、CI）直接拒绝启动并提示改用 `npm run chat`。

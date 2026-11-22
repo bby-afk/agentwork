@@ -10,7 +10,21 @@ import { runTurn } from '../app/core/agent-loop/index.ts'
 import { messageText, type ChatClient } from '../app/core/llm/index.ts'
 import type { SessionEvent } from '../app/core/session/index.ts'
 import type { PresetRegistry } from '../app/plugins/preset/registry.ts'
-import { clipSegments, padSegments, paint, seg, segmentWidth, term, theme, textWidth, type Segment } from './ansi.ts'
+import {
+  clipSegments,
+  currentTheme,
+  padSegments,
+  paint,
+  seg,
+  segmentWidth,
+  setTheme,
+  term,
+  theme,
+  themeNames,
+  themeRoster,
+  textWidth,
+  type Segment,
+} from './ansi.ts'
 import { renderMarkdown } from './markdown.ts'
 import { TranscriptProjector, toolElapsed, type TuiEntry } from './transcript.ts'
 
@@ -156,15 +170,31 @@ export function formatMs(ms: number): string {
   return safe < 1000 ? `${safe} ms` : `${(safe / 1000).toFixed(1)} s`
 }
 
-/** 工具行：运行中是 `● 名称 {参数}`，完成后是 `▶ 名称 · 耗时`。 */
-function toolRow(entry: Extract<TuiEntry, { kind: 'tool' }>, now: number): Segment[] {
+/** 工具行：运行中是 `● 名称 {参数}`，完成后是 `▶ 名称 …… 耗时`，耗时右对齐成一列。 */
+export function toolRow(entry: Extract<TuiEntry, { kind: 'tool' }>, now: number, width: number): Segment[] {
   const running = entry.endedAt === null
   const dot = running ? '●' : '▶'
   const dotStyle = running ? theme.toolRun : entry.isError ? theme.toolError : theme.toolDone
-  const tail: Segment[] = running
-    ? [seg(entry.args.length === 0 ? '' : ` ${entry.args}`, theme.meta)]
-    : [seg(` · ${formatMs(toolElapsed(entry, now))}`, theme.meta)]
-  return [seg(`${dot} `, dotStyle), seg(entry.name, theme.bold), ...tail]
+  const head = [seg(`${dot} `, dotStyle), seg(entry.name, theme.bold)]
+  if (running) {
+    if (entry.args.length > 0) head.push(seg(` ${entry.args}`, theme.meta))
+    return clipSegments(head, width)
+  }
+  // 耗时对齐到行尾，多次调用就能竖着读出一列时间。
+  const time = seg(formatMs(toolElapsed(entry, now)), theme.meta)
+  const clipped = clipSegments(head, Math.max(1, width - segmentWidth([time]) - 1))
+  return [...padSegments(clipped, Math.max(0, width - segmentWidth([time]))), time]
+}
+
+/** 结果摘要行：缩进对齐工具行，失败的那条整行标红。 */
+function summaryRow(entry: Extract<TuiEntry, { kind: 'tool' }>, width: number): Segment[] {
+  const style = entry.isError ? theme.error : theme.meta
+  return clipSegments([seg('  ↳ ', theme.meta), seg(entry.summary, style)], width)
+}
+
+/** 提示块的一行：左侧一条竖线，把命令输出和对话分开。 */
+function noticeRow(text: string, width: number): Segment[] {
+  return clipSegments([seg('▎ ', theme.meta), seg(text, theme.quote)], width)
 }
 
 /** 把投影条目展开成屏幕文本行（含 ANSI）。 */
@@ -177,10 +207,8 @@ export function entryLines(entries: readonly TuiEntry[], width: number, now: num
       continue
     }
     if (entry.kind === 'tool') {
-      rows.push(paint(clipSegments(toolRow(entry, now), width)))
-      if (entry.endedAt !== null && entry.summary.length > 0) {
-        rows.push(paint(clipSegments([seg(`      ${entry.summary}`, theme.meta)], width)))
-      }
+      rows.push(paint(toolRow(entry, now, width)))
+      if (entry.endedAt !== null && entry.summary.length > 0) rows.push(paint(summaryRow(entry, width)))
       continue
     }
     if (entry.kind === 'answer') {
@@ -188,12 +216,17 @@ export function entryLines(entries: readonly TuiEntry[], width: number, now: num
       rows.push('')
       continue
     }
-    for (const line of entry.text.split('\n')) {
-      rows.push(paint(clipSegments([seg(line, theme.meta)], width)))
-    }
+    for (const line of entry.text.split('\n')) rows.push(paint(noticeRow(line, width)))
     rows.push('')
   }
   return rows
+}
+
+/** 状态栏整行上底色：每段样式前缀背景色，没指定前景的段用 statusFg。 */
+function statusBar(segments: readonly Segment[], width: number): Segment[] {
+  return padSegments(segments, width).map(part =>
+    seg(part.text, `${theme.status}${part.style.length === 0 ? theme.statusFg : part.style}`),
+  )
 }
 
 /** 跑一次全屏 TUI，直到退出。 */
@@ -245,6 +278,11 @@ export async function runTui(config: TuiConfig): Promise<number> {
     const transcriptHeight = height - 2
 
     const rows = entryLines(projector.entries(), width, Date.now())
+    // /reset 之后投影是空的，给一行说明，别让屏幕像挂了。
+    if (rows.length === 0) {
+      rows.push(paint(noticeRow('会话已重开，还没有内容：输入问题后回车开始，/help 看命令与按键。', width)))
+      rows.push('')
+    }
     const maxStart = Math.max(0, rows.length - transcriptHeight)
     // 先夹住滚动偏移，避免指示器报出比实际可滚行数更大的数字。
     scroll = Math.min(scroll, maxStart)
@@ -270,7 +308,7 @@ export async function runTui(config: TuiConfig): Promise<number> {
 
     const hint: Segment[] = [seg('/help · Esc 取消本轮 · Ctrl+C 退出', theme.meta)]
     const gap = Math.max(1, width - segmentWidth(left) - segmentWidth(hint))
-    const bar = padSegments([...left, seg(' '.repeat(gap)), ...hint], width)
+    const bar = statusBar([...left, seg(' '.repeat(gap)), ...hint], width)
 
     let out = term.home
     for (const row of shown) out += `${row}\x1b[0K\r\n`
@@ -373,12 +411,29 @@ export async function runTui(config: TuiConfig): Promise<number> {
     pushNotice('用法：/preset [list|show <id>|switch <id>]')
   }
 
+  /** `/theme [list|<名字>]`：换配色，下一帧起全局生效，不动任何已投影的内容。 */
+  const runThemeCommand = (rest: string): void => {
+    const arg = rest.length === 0 ? '' : (rest.split(/\s+/)[0] ?? '')
+    if (arg.length === 0 || arg === 'list') {
+      pushNotice([`主题名册（当前=${currentTheme()}）：`, themeRoster()].join('\n'))
+      return
+    }
+    const found = themeNames.find(name => name === arg)
+    if (found === undefined) {
+      pushNotice(`没有主题 ${arg}。可用：${themeNames.join(', ')}`)
+      return
+    }
+    setTheme(found)
+    pushNotice(`已切到主题 ${found}；想在启动时固定就用 \`npm run tui -- --theme ${found}\`。`)
+  }
+
   const runCommand = (line: string): void => {
     if (line === '/help') {
       pushNotice(
         [
           '/help 本帮助          /tools 工具清单',
           '/preset 能力集合      /preset show <id> 看组成',
+          '/theme 换主题         /theme list 看名册',
           '/history 消息投影     /events 事件日志',
           '/reset 重开会话       /quit 退出',
           '回车提问；运行中再按回车会把提问排进队列（状态栏"待处理"）。',
@@ -386,6 +441,10 @@ export async function runTui(config: TuiConfig): Promise<number> {
           '↑/↓、PgUp/PgDn 滚动历史；Ctrl+L 重绘。',
         ].join('\n'),
       )
+      return
+    }
+    if (line === '/theme' || line.startsWith('/theme ')) {
+      runThemeCommand(line.slice('/theme'.length).trim())
       return
     }
     if (line === '/preset' || line.startsWith('/preset ')) {

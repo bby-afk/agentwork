@@ -6,6 +6,7 @@
  *   npm run tui              真实 DeepSeek 模型，Key 取自 .env
  *   npm run tui -- --mock    无 Key 环境用脚本客户端跑通渲染链路
  *   npm run tui -- --preset research   只用某个 preset 的能力集合启动
+ *   npm run tui -- --theme light       换配色（dark / light / mono），进界面后 /theme 也能换
  *
  * 与 `npm run chat` 共用 src/app/setup.ts 装配的 preset，只是换了一层皮。
  */
@@ -21,6 +22,7 @@ import {
   switchAppPreset,
 } from '../app/setup.ts'
 import { runTui } from './app.ts'
+import { setTheme, themeNames } from './ansi.ts'
 
 /** 从参数里取 `--flag value` 的值。 */
 function flagValue(args: readonly string[], flag: string): string | undefined {
@@ -35,6 +37,13 @@ async function main(): Promise<number> {
   const args = process.argv.slice(2)
   const mock = args.includes('--mock')
   const requestedPreset = flagValue(args, '--preset')
+  const requestedTheme = flagValue(args, '--theme')
+  const themeName = requestedTheme === undefined ? undefined : themeNames.find(name => name === requestedTheme)
+  if (requestedTheme !== undefined && themeName === undefined) {
+    console.error(`没有主题 ${requestedTheme}。可用：${themeNames.join(', ')}（进界面后 /theme 也能换）`)
+    return 1
+  }
+  if (themeName !== undefined) setTheme(themeName)
   if (process.stdin.isTTY !== true || process.stdout.isTTY !== true) {
     console.error('TUI 需要真实终端（stdin/stdout 都要是 TTY）。非交互环境请用 `npm run chat`，它可以管道驱动。')
     return 1

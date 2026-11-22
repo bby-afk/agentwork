@@ -71,9 +71,10 @@ npm run chat -- --mock          # 无 Key 时用脚本客户端跑通「请求�
 npm run chat -- --preset minimal  # 只给只读文件工具，不给联网
 npm run tui                     # 全屏 TUI，同一个会话内核换一层皮
 npm run tui -- --mock --preset research
+npm run tui -- --theme light    # 白底终端用 light，没真彩色就用 mono
 ```
 
-会话内进行时的命令：`/preset`（名册、`show <id>` 看组成、`switch <id>` 换）、`/history`（消息投影）、
+会话内进行时的命令：`/preset`（名册、`show <id>` 看组成、`switch <id>` 换）、`/theme`（配色名册与切换）、`/history`（消息投影）、
 `/events`（事件日志，`request/header` 上会标出用的是哪条 preset）、`/reset`（重开会话）、`exit`。
 
 ## 当库用

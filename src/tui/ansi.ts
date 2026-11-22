@@ -11,24 +11,126 @@ export interface Segment {
   readonly style: string
 }
 
-/** 终端颜色与字形样式。 */
-export const theme = {
-  reset: '\x1b[0m',
-  user: '\x1b[1;36m',
-  heading: '\x1b[1;35m',
-  bold: '\x1b[1m',
-  italic: '\x1b[3m',
-  code: '\x1b[33m',
-  link: '\x1b[4;34m',
-  quote: '\x1b[2;37m',
-  toolRun: '\x1b[33m',
-  toolDone: '\x1b[32m',
-  toolError: '\x1b[31m',
-  meta: '\x1b[2m',
-  status: '\x1b[48;2;38;38;38m',
-  statusFg: '\x1b[37m',
-  error: '\x1b[31m',
-} as const
+/** 主题里可以换色的语义位。渲染代码只按这些名字取样式，不直接写 ANSI。 */
+export interface Theme {
+  readonly reset: string
+  readonly user: string
+  readonly heading: string
+  readonly bold: string
+  readonly italic: string
+  readonly code: string
+  readonly link: string
+  readonly quote: string
+  readonly toolRun: string
+  readonly toolDone: string
+  readonly toolError: string
+  readonly meta: string
+  readonly status: string
+  readonly statusFg: string
+  readonly error: string
+}
+
+const RESET = '\x1b[0m'
+
+/**
+ * 三套出厂主题。
+ * - `dark`：默认，也是终端底色偏深时唯一舒服的一套；
+ * - `light`：白底终端，黄、青、弱化色在白底上会糊掉，这些位置都换了更深或更亮的表达；
+ * - `mono`：只留粗细、斜体、下划线与反白，给 NO_COLOR、单色终端和打印场景。
+ */
+export const themes = {
+  dark: {
+    reset: RESET,
+    user: '\x1b[1;36m',
+    heading: '\x1b[1;35m',
+    bold: '\x1b[1m',
+    italic: '\x1b[3m',
+    code: '\x1b[33m',
+    link: '\x1b[4;34m',
+    quote: '\x1b[2;37m',
+    toolRun: '\x1b[33m',
+    toolDone: '\x1b[32m',
+    toolError: '\x1b[31m',
+    meta: '\x1b[2m',
+    status: '\x1b[48;2;38;38;38m',
+    statusFg: '\x1b[37m',
+    error: '\x1b[31m',
+  },
+  light: {
+    reset: RESET,
+    user: '\x1b[1;34m',
+    heading: '\x1b[1;35m',
+    bold: '\x1b[1m',
+    italic: '\x1b[3m',
+    code: '\x1b[0;36m',
+    link: '\x1b[4;34m',
+    quote: '\x1b[38;2;86;86;86m',
+    toolRun: '\x1b[1;33m',
+    toolDone: '\x1b[0;32m',
+    toolError: '\x1b[1;31m',
+    meta: '\x1b[38;2;110;110;110m',
+    status: '\x1b[48;2;232;232;232m',
+    statusFg: '\x1b[38;2;40;40;40m',
+    error: '\x1b[1;31m',
+  },
+  mono: {
+    reset: RESET,
+    user: '\x1b[1m',
+    heading: '\x1b[1;4m',
+    bold: '\x1b[1m',
+    italic: '\x1b[3m',
+    code: '\x1b[7m',
+    link: '\x1b[4m',
+    quote: '\x1b[2m',
+    toolRun: '\x1b[1m',
+    toolDone: '\x1b[2m',
+    toolError: '\x1b[1;4m',
+    meta: '\x1b[2m',
+    status: '\x1b[7m',
+    statusFg: '',
+    error: '\x1b[1;4m',
+  },
+} satisfies Record<string, Theme>
+
+/** 出厂主题名。 */
+export type ThemeName = keyof typeof themes
+
+/** 可用的主题名，供 `/theme` 与 `--theme` 校验。 */
+export const themeNames = Object.keys(themes) as readonly ThemeName[]
+
+/**
+ * 当前生效的主题。
+ * 各渲染模块 import 的是这个对象本身，`setTheme()` 就地改写字段，
+ * 因此不需要把 `theme.xxx` 改成函数调用就能全局换色。
+ */
+export const theme: Record<keyof Theme, string> = { ...themes.dark }
+
+let activeTheme: ThemeName = 'dark'
+
+/** 切到某个主题：下一帧起全局生效。 */
+export function setTheme(name: ThemeName): void {
+  Object.assign(theme, themes[name])
+  activeTheme = name
+}
+
+/** 当前主题名。 */
+export function currentTheme(): ThemeName {
+  return activeTheme
+}
+
+/** 主题说明，供 `/theme` 列名册。 */
+const THEME_HINT: Record<ThemeName, string> = {
+  dark: '默认，深底',
+  light: '白底终端',
+  mono: '只有粗细/斜体/下划线/反白，无色',
+}
+
+/** 把主题名列成几行文本，标出当前用的那个。 */
+export function themeRoster(): string {
+  return themeNames
+    .map(name => `  ${name === activeTheme ? '*' : ' '} ${name.padEnd(6)} ${THEME_HINT[name]}`)
+    .join('\n')
+}
 
 /** 屏幕与光标控制序列。 */
 export const term = {
