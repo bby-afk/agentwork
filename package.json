@@ -8,11 +8,11 @@
     "node": ">=22.18.0"
   },
   "scripts": {
-    "test": "node --test 'test/*.test.ts'",
+    "test": "node --test \"test/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json",
-    "crawl": "node src/crawler/cli.ts",
-    "chat": "node src/cli.ts",
-    "tui": "node src/tui/main.ts"
+    "crawl": "node --import ./src/preflight.mjs src/crawler/cli.ts",
+    "chat": "node --import ./src/preflight.mjs src/cli.ts",
+    "tui": "node --import ./src/preflight.mjs src/tui/main.ts"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

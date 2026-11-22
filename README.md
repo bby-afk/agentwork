@@ -42,10 +42,10 @@
 ## 从零跑起来
 
 ```sh
-node -v                       # 需要 v22.18 以上；Node 20 会报 ERR_UNKNOWN_FILE_EXTENSION
+node -v                       # 需要 v22.18 以上；不够时 chat/tui/crawl 会直接告诉你版本低了
 npm install                   # 只有 typescript 与 @types/node，运行时零依赖
 cp .env.example .env          # 填 DEEPSEEK_API_KEY；不填也能跑下面的 --mock
-npm run typecheck && npm test # 97 个用例，全部离线
+npm run typecheck && npm test # 108 个用例，全部离线
 npm run chat -- --mock        # 无 Key、无网络，跑通「请求→工具→回灌→回复」
 ```
 
@@ -174,11 +174,12 @@ npm run crawl -- --limit 50     # 抓 50 个详情页，写入 data/hongguo.sqli
 
 ## 开发
 
-需要 Node 22 及以上：测试与入口都直接执行 `.ts`（原生类型擦除），Node 20 会报
-`ERR_UNKNOWN_FILE_EXTENSION`。
+需要 Node 22.18 及以上：测试与入口都直接执行 `.ts`（原生类型擦除）。`chat`/`tui`/`crawl` 三条命令都带
+`--import ./src/preflight.mjs`，版本不够时先打印"需要 Node ≥ 22.18"再退出，不会丢一屏
+`ERR_UNKNOWN_FILE_EXTENSION` 给你猜。
 
 ```sh
-npm test        # node --test 'test/*.test.ts'，覆盖 core 各模块、preset 装配、爬虫与 TUI 渲染
+npm test        # node --test "test/*.test.ts"，覆盖 core 各模块、preset 装配、爬虫与 TUI 渲染
 npm run typecheck
 ```
 
