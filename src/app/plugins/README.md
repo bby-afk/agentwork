@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | `filesystem/` | `createFilesystemTools(config)` | `list_dir` / `read_file` / `write_file`。路径一律解析并限制在 `root` 内；`read`、`write` 两个开关决定给不给读、给不给写，`outputLimit` 限制单次输出字符数。 |
 | `websearch/` | `createWebSearchTool(config)`、`createFetchPageTool(config)` | 联网搜索 `web-search` 与抓正文 `fetch_page`，权限都是 `network`。默认解析 `cn.bing.com` 的结果页（免 Key），`provider: 'tavily'` 或检测到 `TAVILY_API_KEY` 时改走 Tavily。国内网络下 DuckDuckGo / Brave 不可达，故不作候选源。 |
-| `crawler/` | `createCrawlerTools(config)` | `crawl_status` / `search_series`：读 `npm run crawl` 落库的短剧元数据。权限是 `filesystem-read`，以 `readOnly` 打开 SQLite（不建表、不写库、不联网），`dbPath` 默认与抓取脚本一致。清单里的 `/player/` 地址只当元数据展示，persona 明确禁止把它交给 `fetch_page`。 |
+| `crawler/` | `createCrawlerTools(config)`、`resolveCrawlerDb(config, exists)` | `crawl_status` / `search_series`：读 `npm run crawl` 落库的短剧元数据。权限是 `filesystem-read`，以 `readOnly` 打开 SQLite（不建表、不写库、不联网）；库位置按 `dbPath` > `data/hongguo.sqlite` > `share/sample.sqlite` 决定，只有走默认位置且它不存在时才用示例库并在结果里标注「非全量」。清单里的 `/player/` 地址只当元数据展示，persona 明确禁止把它交给 `fetch_page`。 |
 | `preset/` | `createPresetRegistry()`、`PresetRegistry` | 能力集合的声明与装配，见下节。 |
 
 ## preset：把"能看见什么"变成数据

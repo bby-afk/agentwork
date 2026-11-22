@@ -11,7 +11,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 
-import { createCrawlerTools } from '../src/app/plugins/crawler/index.ts'
+import { createCrawlerTools, resolveCrawlerDb, SAMPLE_DB_PATH } from '../src/app/plugins/crawler/index.ts'
+import { DEFAULT_DB_PATH } from '../src/crawler/crawl.ts'
 import type { ExtractedSeries } from '../src/crawler/extract.ts'
 import { CrawlStore } from '../src/crawler/state.ts'
 import type { ToolDefinition } from '../src/app/core/tools/index.ts'
@@ -133,4 +134,68 @@ test('库还不存在时报错指向 npm run crawl，并且不会顺手建文件
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('resolveCrawlerDb：显式指定的路径优先，读不到也不换文件', () => {
+  // 只有示例库存在：显式给了 dbPath 就不该悄悄改用示例库，否则测试与排错都会被误导。
+  const exists = (path: string) => path === SAMPLE_DB_PATH
+  assert.deepEqual(
+    resolveCrawlerDb({ dbPath: 'nope.sqlite' }, exists),
+    { dbPath: 'nope.sqlite', usingSample: false },
+  )
+})
+
+test('resolveCrawlerDb：默认库在就用默认库，不在才退示例库，两处都没有时报默认库', () => {
+  const both = new Set([DEFAULT_DB_PATH, SAMPLE_DB_PATH])
+  const onlySample = new Set([SAMPLE_DB_PATH])
+  const neither = new Set<string>()
+  const exists = (set: Set<string>) => (path: string) => set.has(path)
+
+  assert.deepEqual(
+    resolveCrawlerDb({}, exists(both)),
+    { dbPath: DEFAULT_DB_PATH, usingSample: false },
+    '自己爬出来的库优先',
+  )
+  assert.deepEqual(
+    resolveCrawlerDb({}, exists(onlySample)),
+    { dbPath: SAMPLE_DB_PATH, usingSample: true },
+    '刚 clone 时用示例库',
+  )
+  assert.deepEqual(
+    resolveCrawlerDb({}, exists(neither)),
+    { dbPath: DEFAULT_DB_PATH, usingSample: false },
+    '两处都没有就指向该爬出来的那个位置',
+  )
+})
+
+test('示例库随仓库可用：读得开、有剧有集数，且不带着半截队列', async () => {
+  const store = new CrawlStore(SAMPLE_DB_PATH, { readOnly: true })
+  try {
+    const stats = store.stats()
+    assert.ok(stats.series > 0, `示例库里应该有剧，实际 ${stats.series}`)
+    assert.ok(stats.episodes > 0, `示例库里应该有集数清单，实际 ${stats.episodes}`)
+    assert.equal(stats.urls.pending, 0, '示例库不该带待抓队列')
+
+    // 每部剧都该有集数清单，否则 agent 只会回答“有这部”却答不出多少集。
+    for (const row of store.searchSeries({ limit: stats.series })) {
+      assert.ok(row.storedEpisodes > 0, `${row.title} 没有集数清单`)
+    }
+
+    const first = store.searchSeries({ limit: 1 })[0]
+    assert.ok(first !== undefined, '示例库查不出任何剧')
+    const detail = store.getSeries(first.seriesId)
+    assert.ok(detail !== undefined && detail.episodes.length === first.storedEpisodes, '清单条数与详情对不上')
+    assert.ok(detail.episodes.every(episode => episode.url.startsWith('https://')), '集数地址应是完整链接')
+  } finally {
+    store.close()
+  }
+})
+
+test('不带配置时工具总能读到某个库：clone 后第一次调用就有数据', async () => {
+  const status = createCrawlerTools().find(tool => tool.name === 'crawl_status')
+  assert.ok(status !== undefined)
+  const text = String(await status.execute({}, CONTEXT))
+  const expected = resolveCrawlerDb({}, existsSync)
+  assert.ok(text.includes(expected.dbPath), text)
+  if (expected.usingSample) assert.ok(text.includes('示例库'), text)
 })

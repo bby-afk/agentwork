@@ -4,9 +4,16 @@
  * 抓取由独立进程完成（`npm run crawl`），这里只把已经落库的结果开给 agent：
  * 两个工具都以 readOnly 方式打开 SQLite —— 不建表、不写入、也不发任何网络请求。
  *
+ * 没显式指定库位置、而 `data/hongguo.sqlite` 又不存在时（刚 clone 下来还没爬过），
+ * 退回读随仓库发布的 `share/sample.sqlite`，并在结果里说明这是示例库。
+ * 显式传 `dbPath` 时不做退回：那种调用多半是测试，读不到就该直接报错。
+ *
  * 集数清单里的 `/player/` 地址是元数据而非待抓链接：站点 robots.txt 禁止抓取播放页，
  * persona 里也明确要求不许把它们交给 fetch_page。
  */
+
+import { existsSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 
 import { DEFAULT_DB_PATH } from '../../../crawler/crawl.ts'
 import { CrawlStore } from '../../../crawler/state.ts'
@@ -23,6 +30,12 @@ const MAX_EPISODE_LIMIT = 50
 
 /** 简介的字符上限。 */
 const DESCRIPTION_LIMIT = 160
+
+/** 随仓库发布的示例库：按相对本文件的位置解析，不受进程工作目录影响。 */
+export const SAMPLE_DB_PATH = fileURLToPath(new URL('../../../../share/sample.sqlite', import.meta.url))
+
+/** 改用示例库时附在结果末尾的说明。 */
+const SAMPLE_NOTE = '注意：以上是随仓库发布的示例库（20 部剧），不是站点全量；跑过 npm run crawl 后会自动改读 data/hongguo.sqlite。'
 
 /** 取一个非空字符串参数。 */
 function stringArg(args: Record<string, unknown>, key: string): string | undefined {
@@ -50,13 +63,15 @@ function clip(text: string, limit: number): string {
 }
 
 /** 把队列与入库量渲染成一段文本。 */
-function renderStats(dbPath: string, stats: CrawlStats): string {
-  return [
+function renderStats(dbPath: string, stats: CrawlStats, sourceNote: string): string {
+  const lines = [
     `数据文件：${dbPath}`,
     `抓取队列：待抓 ${stats.urls.pending} · 失败 ${stats.urls.failed} · 已完成 ${stats.urls.done}`,
     `已入库：剧集 ${stats.series} 部 · 集数清单 ${stats.episodes} 条`,
     '查具体内容用 search_series（按标题，或按 series_id 取整部剧）。',
-  ].join('\n')
+  ]
+  if (sourceNote.length > 0) lines.push(sourceNote)
+  return lines.join('\n')
 }
 
 /** 渲染一行检索结果。 */
@@ -98,8 +113,27 @@ function renderSeries(series: StoredSeries, episodeLimit: number): string {
 
 /** `crawler` 一行可带的配置。 */
 export interface CrawlerToolConfig {
-  /** SQLite 路径，默认与 `npm run crawl` 的落库位置一致。 */
+  /** SQLite 路径；不给就用 `data/hongguo.sqlite`，它不存在时退回示例库。 */
   readonly dbPath?: string
+}
+
+/**
+ * 决定读哪个库文件。
+ * 显式指定 `dbPath` 时照它来，读不到就报错；只有走默认位置、且默认库不存在时，
+ * 才退回随仓库发布的示例库，让刚 clone 的人也能立刻查到东西。
+ * @param config - 插件声明里的配置。
+ * @param exists - 文件是否存在，注入以便离线单测覆盖三个分支。
+ * @returns 实际要打开的路径，以及是否用上了示例库。
+ */
+export function resolveCrawlerDb(
+  config: CrawlerToolConfig,
+  exists: (path: string) => boolean,
+): { dbPath: string; usingSample: boolean } {
+  if (config.dbPath !== undefined) return { dbPath: config.dbPath, usingSample: false }
+  if (exists(DEFAULT_DB_PATH)) return { dbPath: DEFAULT_DB_PATH, usingSample: false }
+  if (exists(SAMPLE_DB_PATH)) return { dbPath: SAMPLE_DB_PATH, usingSample: true }
+  // 两处都没有：报默认路径，让人知道该往哪儿爬出数据来。
+  return { dbPath: DEFAULT_DB_PATH, usingSample: false }
 }
 
 /**
@@ -108,7 +142,10 @@ export interface CrawlerToolConfig {
  * @returns 注册进 Scope 的工具定义。
  */
 export function createCrawlerTools(config: CrawlerToolConfig = {}): ToolDefinition[] {
-  const dbPath = config.dbPath ?? DEFAULT_DB_PATH
+  const { dbPath, usingSample } = resolveCrawlerDb(config, existsSync)
+  const sourceNote = usingSample ? SAMPLE_NOTE : ''
+  /** 结果末尾带上数据来源的说明。 */
+  const annotate = (text: string): string => (sourceNote.length === 0 ? text : `${text}\n${sourceNote}`)
 
   // 每次调用现开现关：工具是被模型随手调的，不该长期占着文件句柄。
   const open = (): CrawlStore => {
@@ -128,7 +165,7 @@ export function createCrawlerTools(config: CrawlerToolConfig = {}): ToolDefiniti
     execute: async () => {
       const store = open()
       try {
-        return renderStats(dbPath, store.stats())
+        return renderStats(dbPath, store.stats(), sourceNote)
       } finally {
         store.close()
       }
@@ -160,8 +197,8 @@ export function createCrawlerTools(config: CrawlerToolConfig = {}): ToolDefiniti
       try {
         if (seriesId !== undefined) {
           const found = store.getSeries(seriesId)
-          if (found === undefined) return `库里没有 series_id=${seriesId} 的剧，改用 query 按标题查一次。`
-          return renderSeries(found, numberArg(args, 'limit', DEFAULT_EPISODE_LIMIT, MAX_EPISODE_LIMIT))
+          if (found === undefined) return annotate(`库里没有 series_id=${seriesId} 的剧，改用 query 按标题查一次。`)
+          return annotate(renderSeries(found, numberArg(args, 'limit', DEFAULT_EPISODE_LIMIT, MAX_EPISODE_LIMIT)))
         }
         const keyword = stringArg(args, 'query') ?? ''
         const rows = store.searchSeries({
@@ -171,9 +208,9 @@ export function createCrawlerTools(config: CrawlerToolConfig = {}): ToolDefiniti
         if (rows.length === 0) {
           return keyword.length === 0
             ? '库里还没有任何剧集，先跑 npm run crawl。'
-            : `标题里没有匹配「${keyword}」的剧（关键词按字面匹配，试试更短的词）。`
+            : annotate(`标题里没有匹配「${keyword}」的剧（关键词按字面匹配，试试更短的词）。`)
         }
-        return [`匹配 ${rows.length} 部：`, ...rows.map((row, index) => renderSummary(row, index))].join('\n')
+        return annotate([`匹配 ${rows.length} 部：`, ...rows.map((row, index) => renderSummary(row, index))].join('\n'))
       } finally {
         store.close()
       }

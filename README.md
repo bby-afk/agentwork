@@ -31,6 +31,7 @@
 | [`src/cli.ts`](src/cli.ts) | 交互式命令行入口，可被管道驱动 |
 | [`src/tui`](src/tui/) | 全屏 TUI 入口（raw mode 键盘、逐帧重绘、事件投影） |
 | [`src/crawler`](src/crawler/) | 独立的受控元数据爬虫（M1），不依赖 core |
+| [`share/sample.sqlite`](share/sample.sqlite) | 随仓库发布的示例元数据库（20 部剧），让 clone 后不爬也能查 |
 | [`src/index.ts`](src/index.ts) | 统一出口 |
 
 应用层代码放在 `src/app/` 下：`core/` 是内核，`plugins/` 是通过 core 公开 API 接入的能力包，
@@ -57,10 +58,10 @@ npm run tui                   # 同一个内核的全屏界面
 
 - **联网搜索**：`npm run chat -- --preset research`，问「最近有什么科技新闻」，
   它会先 `web-search` 再 `fetch_page`。默认解析 Bing 结果页，不需要任何 Key。
-- **爬虫工具**：仓库不带 `data/`（被 `.gitignore` 排除），所以 `crawl_status` 与
-  `search_series` 第一次调用会提示先抓一次。跑 `npm run crawl -- --limit 20`
-  约 30 秒即可生成 `data/hongguo.sqlite`，再问 agent「库里有多少部剧」。
-  全量（`--limit 0`）约 2800 部、四十多分钟，只是想把工具跑通的话不必等它。
+- **爬虫工具**：仓库带了一份示例库 `share/sample.sqlite`（20 部剧、3526 条集数清单），
+  clone 下来不用先爬就能问「库里有多少部剧」。自己跑过 `npm run crawl` 生成
+  `data/hongguo.sqlite` 后会自动改读它，示例库随即让位。全量约 2800 部、四十多分钟，
+  只是为了体验工具的话不必等。
 
 ## 跑起来
 
@@ -150,6 +151,10 @@ npm run crawl -- --limit 50     # 抓 50 个详情页，写入 data/hongguo.sqli
 抓好的库通过 [`src/app/plugins/crawler`](src/app/plugins/crawler/) 开成两个只读工具
 （`crawl_status`、`search_series`）挂进 `standard` 与 `research`，agent 因此能回答
 「库里有多少部剧」「某部剧多少集」这类问题；数据库以 `readOnly` 打开，工具本身不写库也不联网。
+
+`share/sample.sqlite` 是从一次 200 部的抓取里等距抽 20 部、`VACUUM` 压缩后随仓库发布的数据，
+只含 robots.txt 允许抓取页面的元数据，不含播放内容。它在 `data/hongguo.sqlite` 不存在时才生效，
+并且结果里会写明「这是示例库、不是全量」。
 
 抓取边界、表结构与限制见 [`src/crawler/README.md`](src/crawler/README.md)。
 

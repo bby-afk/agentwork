@@ -68,7 +68,16 @@ npm run crawl -- --limit 0 --rate 1 # 抓完 sitemap 中的全部详情页
 
 抓取进程与 agent 内核分开：`src/app/plugins/crawler/` 把这份 SQLite 开成两个只读工具
 （`crawl_status`、`search_series`），以 `readOnly` 方式打开数据库——不建表、不写入、不联网，
-文件不存在时直接报错而不是顺手建一个空库。工具通过 preset 目录挂进 `standard` 与 `research`。
+也绝不顺手建一个空库。工具通过 preset 目录挂进 `standard` 与 `research`。
+
+读哪个库由 `resolveCrawlerDb` 决定，优先级是声明里的 `dbPath` > `data/hongguo.sqlite` >
+`share/sample.sqlite`：显式给了 `dbPath` 就读不到就报错，不悄悄换文件；走默认位置而文件不存在
+（刚 clone 下来还没爬过）时才退回仓库自带的示例库，并且结果末尾会写明「这是示例库、不是全量」。
+
+示例库怎么来的：对一次 200 部的抓取结果 `VACUUM INTO` 出副本，按抓取顺序等距留 20 部
+（65 集到 1000 集都有），删掉其余 `series` / `episodes` 与不属于这 20 部的 `detail` 队列行，
+再 `VACUUM` 压到 1.1 MB。里面只有 robots.txt 允许的页面上的元数据，没有任何播放内容，
+`urls` 表里也不留待抓项——免得别人以为克隆完还得接着爬。
 
 ## 测试
 
@@ -79,7 +88,9 @@ npm run typecheck
 
 测试全部离线：`fetchImpl`、时钟、`sleep` 和存储都可注入，覆盖 robots、限速、重试、
 大小上限、重定向、sitemap 过滤、JSON-LD 与 `vid_list` 抽取、队列退避与端到端入库；
-工具那组用临时 SQLite 文件喂数据，不碰 `data/` 下的真实库。
+工具那组用临时 SQLite 文件喂数据，另有一条只读校验 `share/sample.sqlite` 本身
+（读得开、每部剧都有集数清单、不带待抓项），免得示例库烂在仓库里没人发现；
+都不碰 `data/` 下的真实库。
 
 ## 已知限制
 
