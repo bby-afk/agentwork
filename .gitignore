@@ -1,0 +1,13 @@
+# 工作区里的其他项目与运行环境，不属于 agent-harness-full 仓库
+.Trash-0/
+.autodl/
+.pnpm-store/
+.toolchain/
+.vscode/
+KDnet-RUL-main/
+RUL/
+agent-harness/
+csy/
+
+# 个人课程实验报告（含个人信息，不属于本项目）
+report.docx
