@@ -1,0 +1,22 @@
+{
+  "name": "agent-harness",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "最小 agent harness：事件溯源会话、Agent、ReAct 循环、工具注册表与 DeepSeek 适配层",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "test": "node scripts/run-with-node22.mjs --test \"test/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json",
+    "crawl": "node scripts/run-with-node22.mjs --disable-warning=ExperimentalWarning --import ./src/preflight.mjs src/crawler/cli.ts",
+    "chat": "node scripts/run-with-node22.mjs --disable-warning=ExperimentalWarning --import ./src/preflight.mjs src/cli.ts",
+    "tui": "node scripts/run-with-node22.mjs --disable-warning=ExperimentalWarning --import ./src/preflight.mjs src/tui/main.ts",
+    "setup": "node scripts/run-with-node22.mjs --version"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}

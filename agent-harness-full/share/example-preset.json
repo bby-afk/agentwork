@@ -1,0 +1,22 @@
+{
+  "id": "my-minimal",
+  "name": "我的精简配置",
+  "description": "示例：只读文件、不联网。复制到 .agent-harness/presets/ 即可生效。",
+  "order": 50,
+  "plugins": [
+    {
+      "name": "persona",
+      "id": "persona-base",
+      "config": {
+        "prefix": "你是一个只读助手（模型 {{model}}），只借助本地文件回答问题。"
+      }
+    },
+    {
+      "name": "filesystem",
+      "config": {
+        "read": true,
+        "write": false
+      }
+    }
+  ]
+}

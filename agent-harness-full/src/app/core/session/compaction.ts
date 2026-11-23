@@ -1,0 +1,129 @@
+/**
+ * 上下文窗口管理：用消息面替换把较早的对话折叠成一条摘要。
+ *
+ * 不修改事件日志，只追加一条带 `surfaceOp: replace` 的 user/message，
+ * 由 SurfaceManager 在投影时遮蔽旧节点。原始事件仍在日志里，/events 可查；
+ * 模型在下一次请求里只看到摘要与最近若干条消息。
+ */
+
+import { messageText, newMessageId, textBlock } from '../llm/index.ts'
+import type { Message } from '../llm/index.ts'
+import { deriveEventMessage } from './index.ts'
+import type { Session } from './index.ts'
+
+/** 上下文压缩策略。 */
+export interface CompactionOptions {
+  /** 消息条数阈值，默认 60。 */
+  readonly maxMessages?: number
+  /** 估算 token 阈值，默认 20000。 */
+  readonly maxEstimatedTokens?: number
+  /** 压缩后保留最近几条消息，默认 8。 */
+  readonly keepRecent?: number
+  /** 上一次响应报告的实际输入 token；比本地估算更可靠。 */
+  readonly lastInputTokens?: number
+  /** 摘要最多保留多少字符，默认 2000。 */
+  readonly summaryLimit?: number
+}
+
+/** 一次压缩检查的结果。 */
+export interface CompactionResult {
+  readonly compacted: boolean
+  /** 被摘要遮蔽的消息面节点数。 */
+  readonly removed: number
+  readonly estimatedTokens: number
+}
+
+/** 从一条消息里取出参与 token 估算的文本（文本块与工具调用参数）。 */
+function contentText(message: Message): string {
+  const parts: string[] = []
+  for (const block of message.content) {
+    if (block.type === 'text') parts.push(block.text)
+    else if ('arguments' in block && 'name' in block) {
+      parts.push(`${String(block.name)} ${String(block.arguments)}`)
+    }
+  }
+  return parts.join('')
+}
+
+/** 粗略估算 token：中日韩字符按 1，其余按每 4 字符 1 个 token。 */
+export function estimateMessagesTokens(messages: readonly Message[]): number {
+  let score = 0
+  for (const message of messages) {
+    for (const char of contentText(message)) {
+      score += /[\u3400-\u9fff]/.test(char) ? 1 : 0.25
+    }
+  }
+  return Math.ceil(score)
+}
+
+/** 把较早的消息压成几行文本摘要。 */
+function summarize(messages: readonly Message[], limit: number): string {
+  const lines: string[] = []
+  let used = 0
+  for (const message of messages) {
+    const text = messageText(message).replace(/\s+/g, ' ').trim()
+    if (text.length === 0) continue
+    const line = `${message.role}：${text.slice(0, 120)}`
+    if (used + line.length > limit) break
+    lines.push(line)
+    used += line.length
+  }
+  return lines.join('\n') || '（没有可摘要的文本）'
+}
+
+/**
+ * 超过预算时压缩会话；没超过就不写任何事件。
+ */
+export function compactIfNeeded(session: Session, options: CompactionOptions = {}): CompactionResult {
+  const maxMessages = options.maxMessages ?? 60
+  const maxTokens = options.maxEstimatedTokens ?? 20_000
+  const keepRecent = options.keepRecent ?? 8
+  const summaryLimit = options.summaryLimit ?? 2_000
+
+  const surface = session.surface
+  const events = session.events()
+  const pairs: { readonly seq: number; readonly message: Message }[] = []
+  for (const seq of surface.nodes) {
+    const event = events[seq]
+    if (event === undefined) continue
+    const message = deriveEventMessage(event)
+    if (message !== undefined) pairs.push({ seq, message })
+  }
+
+  const estimated = Math.max(estimateMessagesTokens(pairs.map(pair => pair.message)), options.lastInputTokens ?? 0)
+  const overBudget = pairs.length > maxMessages || estimated > maxTokens
+  if (!overBudget) return { compacted: false, removed: 0, estimatedTokens: estimated }
+
+  // 第 0 条通常是系统提示词，必须保留；从它之后开始折叠。
+  const startIndex = 1
+  const endIndex = pairs.length - keepRecent - 1
+  if (endIndex < startIndex) return { compacted: false, removed: 0, estimatedTokens: estimated }
+
+  const shadowed = pairs.slice(startIndex, endIndex + 1)
+  const startSeq = shadowed[0]?.seq
+  const endSeq = shadowed[shadowed.length - 1]?.seq
+  if (startSeq === undefined || endSeq === undefined) {
+    return { compacted: false, removed: 0, estimatedTokens: estimated }
+  }
+
+  session.append(
+    'user/message',
+    {
+      id: newMessageId('user'),
+      role: 'user',
+      content: [
+        textBlock(
+          `[上下文压缩] 以下是更早对话的摘要；原始事件仍在会话日志中，可用 /events 查看。\n`
+          + summarize(shadowed.map(pair => pair.message), summaryLimit),
+        ),
+      ],
+      source: { kind: 'agent', reason: 'compaction' },
+    },
+    {
+      surfaceOp: { op: 'replace', startSeq, endSeq },
+      sourceEventSeqs: shadowed.map(pair => pair.seq),
+    },
+  )
+
+  return { compacted: true, removed: shadowed.length, estimatedTokens: estimated }
+}
