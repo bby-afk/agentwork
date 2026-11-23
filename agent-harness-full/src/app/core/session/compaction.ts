@@ -72,6 +72,28 @@ function summarize(messages: readonly Message[], limit: number): string {
 }
 
 /**
+ * 一条工具结果在给定保留区间里是否有对应的 assistant 消息。
+ * 压缩会把区间之前的所有消息替换成摘要；如果工具结果留在区间里、
+ * 而它的 assistant 被遮蔽，发给模型的历史就会出现非法消息序列。
+ */
+function attachedWithinKept(
+  pairs: readonly { readonly message: Message }[],
+  from: number,
+  index: number,
+): boolean {
+  const message = pairs[index]?.message
+  if (message?.role !== 'tool') return true
+  for (let cursor = index - 1; cursor >= from; cursor -= 1) {
+    const previous = pairs[cursor]?.message
+    if (previous?.role !== 'assistant') continue
+    return previous.content.some(block =>
+      block.type === 'tool-call' && block.id === message.toolCallId,
+    )
+  }
+  return false
+}
+
+/**
  * 超过预算时压缩会话；没超过就不写任何事件。
  */
 export function compactIfNeeded(session: Session, options: CompactionOptions = {}): CompactionResult {
@@ -96,8 +118,15 @@ export function compactIfNeeded(session: Session, options: CompactionOptions = {
 
   // 第 0 条通常是系统提示词，必须保留；从它之后开始折叠。
   const startIndex = 1
-  const endIndex = pairs.length - keepRecent - 1
+  let endIndex = pairs.length - keepRecent - 1
   if (endIndex < startIndex) return { compacted: false, removed: 0, estimatedTokens: estimated }
+
+  // 扩展遮蔽区间，直到留下来的第一条工具结果都能找到自己的 assistant。
+  // 否则压缩后的历史里会出现孤立的 tool 消息，DeepSeek 会返回 400。
+  while (endIndex + 1 < pairs.length && !attachedWithinKept(pairs, endIndex + 1, endIndex + 1)) {
+    endIndex += 1
+  }
+  if (endIndex >= pairs.length - 1) return { compacted: false, removed: 0, estimatedTokens: estimated }
 
   const shadowed = pairs.slice(startIndex, endIndex + 1)
   const startSeq = shadowed[0]?.seq

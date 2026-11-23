@@ -7,11 +7,13 @@ import {
   Session,
   ToolRegistry,
   compactIfNeeded,
+  dropOrphanToolResults,
   estimateMessagesTokens,
   newMessageId,
   runTurn,
   textBlock,
   type AssistantMessage,
+  type Message,
   type UserMessage,
 } from '../src/index.ts'
 
@@ -24,8 +26,8 @@ function user(text: string): UserMessage {
   }
 }
 
-function assistant(text: string): AssistantMessage {
-  return { id: newMessageId('assistant'), role: 'assistant', content: [textBlock(text)] }
+function assistant(content: AssistantMessage['content']): AssistantMessage {
+  return { id: newMessageId('assistant'), role: 'assistant', content }
 }
 
 function appendUser(session: Session, text: string): void {
@@ -33,8 +35,8 @@ function appendUser(session: Session, text: string): void {
 }
 
 test('estimateMessagesTokens：中文按字算，英文按四字符一 token', () => {
-  assert.equal(estimateMessagesTokens([assistant('你好世界')]), 4)
-  assert.equal(estimateMessagesTokens([assistant('abcd')]), 1)
+  assert.equal(estimateMessagesTokens([assistant([textBlock('你好世界')])]), 4)
+  assert.equal(estimateMessagesTokens([assistant([textBlock('abcd')])]), 1)
 })
 
 test('未超预算时不写事件', () => {
@@ -88,13 +90,80 @@ test('lastInputTokens 比本地估算更可靠，可单独触发压缩', () => {
   assert.equal(forced.estimatedTokens, 50_000)
 })
 
+/** 检查发给模型的历史里没有孤立的 tool 消息。 */
+function hasOrphanToolResult(messages: readonly Message[]): boolean {
+  return messages.some((message, index) =>
+    message.role === 'tool'
+      && !messages[index - 1]?.content.some(block => block.type === 'tool-call'),
+  )
+}
+
+test('压缩不会把 assistant 和它的工具结果切开', () => {
+  for (let keepRecent = 1; keepRecent <= 7; keepRecent += 1) {
+    const session = Session.create()
+    session.append('system/message', {
+      turn: 0,
+      step: 0,
+      message: { id: newMessageId('system'), role: 'system', content: [textBlock('sys')] },
+    }, { surfaceOp: 'append' })
+    for (let round = 0; round < 8; round += 1) {
+      appendUser(session, `问题 ${round}`)
+      session.append('assistant/message', {
+        turn: round,
+        step: 1,
+        message: assistant([{ type: 'tool-call', id: `c${round}`, name: 'echo', arguments: '{}' }]),
+      }, { surfaceOp: 'append' })
+      session.append('tool/result', {
+        turn: round,
+        step: 1,
+        message: {
+          id: newMessageId('tool'),
+          role: 'tool',
+          toolCallId: `c${round}`,
+          isError: false,
+          source: { kind: 'tool', callId: `c${round}` },
+          content: [textBlock('结果')],
+        },
+      }, { surfaceOp: 'append' })
+    }
+
+    compactIfNeeded(session, { maxMessages: 5, keepRecent })
+    assert.equal(hasOrphanToolResult(session.deriveMessages()), false, `keepRecent=${keepRecent}`)
+  }
+})
+
+test('dropOrphanToolResults：传输层兜底清掉孤立工具结果', () => {
+  const messages: Message[] = [
+    assistant([{ type: 'tool-call', id: 'c1', name: 'echo', arguments: '{}' }]),
+    {
+      id: newMessageId('tool'),
+      role: 'tool',
+      toolCallId: 'c1',
+      isError: false,
+      source: { kind: 'tool', callId: 'c1' },
+      content: [textBlock('合法结果')],
+    },
+    {
+      id: newMessageId('tool'),
+      role: 'tool',
+      toolCallId: 'orphan',
+      isError: false,
+      source: { kind: 'tool', callId: 'orphan' },
+      content: [textBlock('孤立结果')],
+    },
+  ]
+  const cleaned = dropOrphanToolResults(messages)
+  assert.equal(cleaned.length, 2)
+  assert.equal(hasOrphanToolResult(cleaned), false)
+})
+
 test('runTurn：默认压缩超长历史；compaction:false 时不压缩', async () => {
   const session = Session.create()
-  const first = await runTurn(sessionAgent(session), '第一问', new MockChatClient([() => assistant('第一答')]), {
+  const first = await runTurn(sessionAgent(session), '第一问', new MockChatClient([() => assistant([textBlock('第一答')])]), {
     compaction: { maxMessages: 3, keepRecent: 1 },
   })
   assert.equal(first.status, 'completed')
-  await runTurn(sessionAgent(session), '第二问', new MockChatClient([() => assistant('第二答')]), {
+  await runTurn(sessionAgent(session), '第二问', new MockChatClient([() => assistant([textBlock('第二答')])]), {
     compaction: { maxMessages: 3, keepRecent: 1 },
   })
 
@@ -107,7 +176,7 @@ test('runTurn：默认压缩超长历史；compaction:false 时不压缩', async
   assert.ok(events.some(event => event.type === 'user/message' && JSON.stringify(event).includes('第一问')))
 
   const disabled = Session.create()
-  await runTurn(sessionAgent(disabled), '第一问', new MockChatClient([() => assistant('回答')]), {
+  await runTurn(sessionAgent(disabled), '第一问', new MockChatClient([() => assistant([textBlock('回答')])]), {
     compaction: false,
   })
   assert.equal(disabled.events().some(event =>

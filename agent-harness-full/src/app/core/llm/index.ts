@@ -202,6 +202,33 @@ export function messageText(message: Message): string {
     .join('')
 }
 
+/**
+ * 丢掉没有对应 assistant 工具调用的 tool 消息。
+ *
+ * OpenAI 兼容接口要求每条 role=tool 的消息紧随一个带 tool_calls 的 assistant；
+ * 历史若经过压缩或从中间恢复，可能留下孤立的 tool 结果，直接发送会得到 400。
+ * 事件日志不因此改变，这只是发给模型前的一次传输层清理。
+ */
+export function dropOrphanToolResults(messages: readonly Message[]): Message[] {
+  const kept: Message[] = []
+  for (const message of messages) {
+    if (message.role === 'tool') {
+      let attached = false
+      for (let index = kept.length - 1; index >= 0; index -= 1) {
+        const previous = kept[index]
+        if (previous?.role !== 'assistant') continue
+        attached = previous.content.some(block =>
+          block.type === 'tool-call' && block.id === message.toolCallId,
+        )
+        break
+      }
+      if (!attached) continue
+    }
+    kept.push(message)
+  }
+  return kept
+}
+
 // ---------------------------------------------------------------------------
 // DeepSeek 客户端
 // ---------------------------------------------------------------------------

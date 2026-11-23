@@ -19,7 +19,7 @@ import type {
   ToolCallBlock,
   ToolResultMessage,
 } from '../llm/index.ts'
-import { messageText, newMessageId, textBlock } from '../llm/index.ts'
+import { dropOrphanToolResults, messageText, newMessageId, textBlock } from '../llm/index.ts'
 import type { UserMessage } from '../llm/index.ts'
 import type { Agent } from '../agent/index.ts'
 import { evaluateToolPermission } from '../scope/index.ts'
@@ -265,7 +265,7 @@ export async function runTurn(
 
         const response = await llm.chat({
           config: agent.config,
-          messages: session.deriveMessages(),
+          messages: dropOrphanToolResults(session.deriveMessages()),
           ...(header.tools === undefined ? {} : { tools: header.tools }),
           ...(signal === undefined ? {} : { signal }),
           ...(options.onDelta === undefined ? {} : { onDelta: options.onDelta }),
