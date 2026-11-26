@@ -10,20 +10,42 @@
 import { clipSegments, padSegments, seg, textWidth, theme, type Segment } from './ansi.ts'
 import { renderWelcome, type WelcomeInfo } from './welcome.ts'
 
-/** 场景行数，刻意等于 WELCOME_LOGO 的行数：替换字标不改变欢迎卡高度。 */
-export const SCENE_ROWS = 6
+/** 场景行数。比字标多一行，但欢迎卡在有 scene 时省掉标语行，总高度仍是 16 行。 */
+export const SCENE_ROWS = 7
 /** 一轮闯关的 tick 数；前端以 100ms/tick 驱动时一轮 2.4s。 */
 export const SCENE_PERIOD = 24
 /** 发送反馈持续的 tick 数。 */
 export const BURST_TICKS = 5
 
-/** 5 列 × 3 行的小猫：尖耳朵、脸与眼睛、腿；尾巴单独画在右侧。 */
-const CAT_RUN_A: readonly string[] = ['█   █', '██●●█', ' █ █ ']
-const CAT_RUN_B: readonly string[] = ['█   █', '██●●█', '  ██ ']
-const CAT_JUMP: readonly string[] = ['█   █', '██●●█', '▀   ▀']
+/**
+ * 7 列 × 4 行的小猫，参照胖猫像素图：尖耳朵、眼睛与腮红、四条腿；
+ * 右侧竖起的条纹尾巴单独画。
+ * 脸行里的 `+` 是腮红，`●` 是眼睛，两种字形在无颜色的 mono 主题下也能分辨。
+ */
+const CAT_RUN_A: readonly string[] = [
+  ' ▄▀   ▀▄ ',
+  '█▓▓▓▓▓▓▓█',
+  '█+● ▽ ●+█',
+  '█▓▓▓▓▓▓▓█',
+  ' █ █ █ █ ',
+]
+const CAT_RUN_B: readonly string[] = [
+  ' ▄▀   ▀▄ ',
+  '█▓▓▓▓▓▓▓█',
+  '█+● ▽ ●+█',
+  '█▓▓▓▓▓▓▓█',
+  '█ █ █  █ ',
+]
+const CAT_JUMP: readonly string[] = [
+  ' ▄▀   ▀▄ ',
+  '█▓▓▓▓▓▓▓█',
+  '█+● ▽ ●+█',
+  '█▓▓▓▓▓▓▓█',
+  ' ▀▀▀▀▀▀▀ ',
+]
 
-/** 小猫固定在左侧，障碍从右往左滚过来。 */
-const CAT_X = 4
+/** 小猫固定在左侧，障碍从右往左滚过来；尾巴占右侧一列。 */
+const CAT_X = 3
 const OBSTACLE_SPACING = 13
 
 interface Cell {
@@ -87,28 +109,32 @@ function obstacleX(tick: number, index: number, width: number): number {
   return ((((index * OBSTACLE_SPACING - tick) % span) + span) % span) - 3
 }
 
-/** 6 行场景，每行恰好 width 显示列。 */
+/** 7 行场景，每行恰好 width 显示列。 */
 export function renderScene(width: number, tick: number, burstTick: number | null = null): Segment[][] {
   const w = Math.max(1, Math.floor(width))
   const grid = makeGrid(w)
   const level = sceneLevel(tick)
   const bursting = burstProgress(tick, burstTick) >= 0
-  const catX = Math.min(CAT_X, Math.max(1, w - 10))
+  const catX = Math.min(CAT_X, Math.max(1, w - 14))
 
   // 稀疏星空与关卡标签；中文按显示宽度占位，超宽时从左截断。
   for (let i = 0; i < 3; i += 1) put(grid, w, 0, (tick + i * 11) % w, '·', theme.meta)
-  let label = `关卡 ${level} ★${level * 3}`
+  let label = `LV ${level} ★${level * 3}`
   if (bursting) label += ' CLEAR!'
-  while (textWidth(label) > w) label = label.slice(1)
-  put(grid, w, 0, w - textWidth(label), label, bursting ? theme.success : theme.accent)
+  while (label.length > w) label = label.slice(1)
+  // 逐格写入：标签全为单宽字符，和小人重叠时不会留下零宽格子破坏行宽。
+  const labelStart = w - label.length
+  for (let i = 0; i < label.length; i += 1) {
+    put(grid, w, 0, labelStart + i, label[i] ?? '', bursting ? theme.success : theme.accent)
+  }
 
   // 地面与障碍。
-  putRun(grid, w, 5, 0, w, '▀', theme.border)
+  putRun(grid, w, 6, 0, w, '▀', theme.border)
   const obstacles: number[] = []
   for (let i = 0; i < 3; i += 1) {
     const x = obstacleX(tick, i, w)
     obstacles.push(x)
-    if (x >= 0 && x + 1 < w) put(grid, w, 5, x, '▄▄', theme.toolRun)
+    if (x >= 0 && x + 1 < w) put(grid, w, 6, x, '▄▄', theme.toolRun)
   }
 
   // 小猫只在障碍逼近时起跳：距离 6→0→-1 对应起跳、越过与落地。
@@ -117,28 +143,37 @@ export function renderScene(width: number, tick: number, burstTick: number | nul
     const distance = x - catX
     if (distance >= -1 && distance <= 6 && (nearest === null || distance < nearest)) nearest = distance
   }
-  let y = 2
+  let y = 1
   if (nearest !== null) {
     const progress = (6 - nearest) / 7
-    y = 2 - Math.round(2 * Math.sin(Math.PI * progress))
+    y = 1 - Math.round(Math.sin(Math.PI * progress))
   }
   if (bursting) y = 0
-  const sprite = bursting || y < 2 ? CAT_JUMP : tick % 2 === 0 ? CAT_RUN_A : CAT_RUN_B
+  const sprite = bursting || y < 1 ? CAT_JUMP : tick % 2 === 0 ? CAT_RUN_A : CAT_RUN_B
   for (let r = 0; r < sprite.length; r += 1) {
     const line = sprite[r] ?? ''
     for (let c = 0; c < line.length; c += 1) {
-      put(grid, w, y + r, catX + c, line[c] ?? '', theme.accent)
+      const ch = line[c] ?? ''
+      const style =
+        ch === '●' ? theme.statusFg
+        : ch === '+' || ch === '▽' ? theme.success
+        : ch === '▓' ? theme.meta
+        : theme.accent
+      put(grid, w, y + r, catX + c, ch, style)
     }
   }
-  // 尾巴：跑动时下垂，跳起时上扬。
-  put(grid, w, y + 2, catX + 5, bursting || y < 2 ? '▀' : '▄', theme.accent)
+  // 尾巴：右侧竖起的条纹，跳起时尾尖向后甩。
+  const tailCol = catX + 9
+  put(grid, w, y + 1, tailCol, bursting || y < 1 ? '▀' : '▄', theme.accent)
+  put(grid, w, y + 2, tailCol, '█', theme.accent)
+  put(grid, w, y + 3, tailCol, '▀', theme.accent)
 
   // 发送反馈：火花与地面高亮。
   if (bursting) {
-    for (const [dx, dy] of [[-2, 3], [6, 3], [-1, 4], [7, 4], [2, 1]] as const) {
+    for (const [dx, dy] of [[-2, 3], [10, 3], [-1, 4], [11, 4], [4, 1]] as const) {
       put(grid, w, y + dy, catX + dx, '✦', theme.success)
     }
-    putRun(grid, w, 5, Math.max(0, catX - 3), 12, '▀', theme.success)
+    putRun(grid, w, 6, Math.max(0, catX - 3), 14, '▀', theme.success)
   }
 
   return grid.map(rowSegments)
@@ -147,7 +182,7 @@ export function renderScene(width: number, tick: number, burstTick: number | nul
 /** 压缩模式用的单行标题。 */
 export function renderSceneTitle(width: number, tick: number, level: number): Segment[] {
   const cat = tick % 2 === 0 ? '=^..^=' : '=-..-='
-  const text = `◆ agent-harness  关卡 ${level} ${cat}`
+  const text = `◆ agent-harness  LV ${level} ${cat}`
   return padSegments(clipSegments([seg(text, theme.accent)], Math.floor(width)), Math.floor(width))
 }
 

@@ -90,7 +90,7 @@ npm run chat -- --model deepseek-reasoner --temperature 0.2 --max-tokens 4096
 `DEEPSEEK_MODEL`；命令行参数优先。采样参数会写进 `request/header`，所以恢复会话后仍用同一套配置。
 
 两个前端启动都会显示一张欢迎卡，由 `src/tui/welcome.ts` 与 `src/tui/animation.ts` 共用渲染：卡片里
-有一只像素小猫在障碍逼近时起跳、越过再落地（`关卡 N` 每 2.4 秒进一关），用户发送消息时播放一段 `✦ CLEAR!` 反馈动画。
+有一只像素小猫在障碍逼近时起跳、越过再落地（`LV N` 每 2.4 秒进一关），用户发送消息时播放一段 `✦ CLEAR!` 反馈动画。
 动画是装饰性的，不与轮次或工具事件绑定。
 
 TUI 的卡片常驻上方：首屏是完整 16 行卡片，发送后切成紧凑模式给对话让出空间，终端太矮时压成一行标题。

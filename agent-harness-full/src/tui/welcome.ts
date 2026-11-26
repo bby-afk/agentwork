@@ -71,7 +71,10 @@ export function renderWelcome(width: number, info: WelcomeInfo, scene?: readonly
     for (const line of scene) out.push(row(line))
   }
 
-  out.push(row([seg('agent-harness · 事件溯源 agent · 日志是唯一事实源', theme.meta)]))
+  // 有 scene 时场景多占一行，省掉标语行，欢迎卡总高度仍是 16 行。
+  if (scene === undefined) {
+    out.push(row([seg('agent-harness · 事件溯源 agent · 日志是唯一事实源', theme.meta)]))
+  }
   out.push(divider('运行信息'))
 
   const fields: readonly (readonly [string, string, string])[] = [
