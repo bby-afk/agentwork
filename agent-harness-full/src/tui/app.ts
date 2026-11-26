@@ -26,7 +26,7 @@ import {
   type Segment,
 } from './ansi.ts'
 import { renderAnswerBox } from './answer-box.ts'
-import { renderBanner } from './banner.ts'
+import { renderWelcome } from './welcome.ts'
 import { renderThinkingLine, type ThinkingSnapshot } from './thinking.ts'
 import { TranscriptProjector, toolElapsed, type TuiEntry } from './transcript.ts'
 
@@ -263,7 +263,7 @@ export async function runTui(config: TuiConfig): Promise<number> {
   let thinking = ''
   let thinkingStartedAt = 0
   let turnStartSeq = agent.session.seq
-  let showBanner = true
+  let showWelcome = true
   let frame = 0
   let turnStartedAt = 0
   let scroll = 0
@@ -294,8 +294,16 @@ export async function runTui(config: TuiConfig): Promise<number> {
     const height = Math.max(6, stdout.rows || 24)
     // 横幅与思考面板各占临时空间，都不进入会话投影。
     const thinkingActive = thinking.length > 0
-    const bannerRows = showBanner ? renderBanner(width).map(line => paint(line)) : []
-    const reserved = (thinkingActive ? 1 : 0) + (bannerRows.length > 0 ? bannerRows.length + 1 : 0)
+    const welcomeRows = showWelcome
+      ? renderWelcome(width, {
+          preset: agent.config.preset ?? config.presets.registry.defaultId,
+          model: `${agent.config.provider}/${agent.config.model}`,
+          tools: agent.registry.listTools().length,
+          themeName: currentTheme(),
+          hints: '↵ 提问 · /help 命令 · Esc 取消 · Ctrl+C 退出',
+        }).map(line => paint(line))
+      : []
+    const reserved = (thinkingActive ? 1 : 0) + (welcomeRows.length > 0 ? welcomeRows.length + 1 : 0)
     const transcriptHeight = Math.max(1, height - 2 - reserved)
 
     const rows = entryLines(projector.entries(), width, Date.now())
@@ -335,8 +343,8 @@ export async function runTui(config: TuiConfig): Promise<number> {
     const bar = statusBar([...left, seg(' '.repeat(gap)), ...hint], width)
 
     let out = term.home
-    for (const row of bannerRows) out += `${row}\x1b[0K\r\n`
-    if (bannerRows.length > 0) out += '\x1b[0K\r\n'
+    for (const row of welcomeRows) out += `${row}\x1b[0K\r\n`
+    if (welcomeRows.length > 0) out += '\x1b[0K\r\n'
     for (const row of shown) out += `${row}\x1b[0K\r\n`
     if (thinkingActive) {
       const snapshot: ThinkingSnapshot = {
@@ -352,7 +360,7 @@ export async function runTui(config: TuiConfig): Promise<number> {
     out += term.eraseBelow
     out += term.move(height - 1, caretColumn)
     stdout.write(out)
-    showBanner = false
+    showWelcome = false
     dirty = false
   }
 

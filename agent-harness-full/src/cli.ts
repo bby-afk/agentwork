@@ -15,6 +15,8 @@ import readline from 'node:readline/promises'
 
 import type { Agent } from './app/core/agent/index.ts'
 import { runTurn } from './app/core/agent-loop/index.ts'
+import { currentTheme, paint, paintPlain } from './tui/ansi.ts'
+import { renderWelcome, type WelcomeInfo } from './tui/welcome.ts'
 import { DeepSeekChatClient, messageText } from './app/core/llm/index.ts'
 import type { ChatClient } from './app/core/llm/index.ts'
 import type { PresetRow } from './app/plugins/preset/types.ts'
@@ -127,11 +129,19 @@ async function main(): Promise<number> {
     agent.config.temperature === undefined ? '' : `temperature=${agent.config.temperature}`,
     agent.config.maxTokens === undefined ? '' : `maxTokens=${agent.config.maxTokens}`,
   ].filter(part => part.length > 0).join('，')
-  console.log(
-    `agent-harness 就绪：preset=${agent.config.preset ?? '未绑定'}，模型=${mock ? 'MockChatClient' : agent.config.model}，`
-      + `工具=${agent.registry.listTools().length} 个${sampling.length === 0 ? '' : `，${sampling}`}，目录=${ROOT}`,
-  )
-  console.log('输入问题开始对话；/preset 能力集合，/history 消息投影，/events 事件日志，/save /sessions /load 会话存取，/reset 重开，exit 退出。')
+  const width = Math.max(20, process.stdout.columns ?? 80)
+  const noColor = (process.env['NO_COLOR'] ?? '').length > 0
+  const emit = process.stdout.isTTY === true && !noColor ? paint : paintPlain
+  const info: WelcomeInfo = {
+    preset: agent.config.preset ?? presets().defaultId,
+    model: (mock ? 'MockChatClient' : `${agent.config.provider}/${agent.config.model}`)
+      + (sampling.length === 0 ? '' : ` (${sampling})`),
+    tools: agent.registry.listTools().length,
+    themeName: currentTheme(),
+    cwd: ROOT,
+    hints: '输入问题开始对话；/preset 能力集合，/history 消息投影，/events 事件日志，exit 退出',
+  }
+  process.stdout.write(`${renderWelcome(width, info).map(emit).join('\n')}\n`)
 
   // 一轮进行中时 Ctrl+C 只取消这一轮并保留会话，空闲时 Ctrl+C 退出。
   let activeTurn: AbortController | null = null

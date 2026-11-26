@@ -12,6 +12,8 @@
 3. **调用与结果严格配对**：`tool/call` 和 `tool/result` 成对出现；工具失败也作为错误结果回灌给模型。
 4. **轮次一定闭合**：正常结束、取消、异常退出、崩溃恢复和 fork 都会补写 `turn/end`，不留下开放尾部。
 
+这里"事实源"指**权威记录，不等于绝对正确**：日志忠实记下系统当时的观测与决定，工具返回错数据、模型幻觉、写入方代码有 bug，都会原样保留。写入路径的校验只保证结构合法（可无损 JSON 化、`seq` 连续、消息面引用有效、调用与结果配对），不保证语义真实；快照也没有签名或哈希链，防不了外部篡改。它的价值是**可追溯**：出错时从 `/events` 定位错误从哪一步进来，用 `replace` 遮蔽错误消息或 fork 出新会话来修补，而不是偷偷改写历史。
+
 ## 目录
 
 | 路径 | 职责 |
@@ -44,7 +46,7 @@
 ```sh
 npm install                   # 只有 typescript 与 @types/node，运行时零依赖
 cp .env.example .env          # 填 DEEPSEEK_API_KEY；不填也能跑下面的 --mock
-npm run typecheck && npm test # 165 个用例，全部离线
+npm run typecheck && npm test # 171 个用例，全部离线
 npm run chat -- --mock        # 无 Key、无网络，跑通「请求→工具→回灌→回复」
 ```
 
@@ -84,6 +86,10 @@ npm run chat -- --model deepseek-reasoner --temperature 0.2 --max-tokens 4096
 
 `--model` / `--temperature`（0–2）/ `--max-tokens` 对 `chat` 与 `tui` 都有效，也可在 `.env` 里设
 `DEEPSEEK_MODEL`；命令行参数优先。采样参数会写进 `request/header`，所以恢复会话后仍用同一套配置。
+
+两个前端启动都会显示一张欢迎卡（ASCII 字标 + preset/模型/工具数/主题 + 按键提示），由
+`src/tui/welcome.ts` 共用渲染。CLI 只在真实终端着色，管道或 `NO_COLOR` 下打印同样的卡片但没有任何
+ANSI 转义；TUI 的欢迎卡只在首帧出现，之后自动让出屏幕。CLI 没有 `--theme`，用默认深色主题。
 
 ### TUI 主题
 

@@ -1,0 +1,35 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import path from 'node:path'
+
+import { ROOT } from '../scripts/run-with-node22.mjs'
+
+/** 用管道启动 --mock 的 CLI；管道不是 TTY，欢迎卡应退化为无任何 ANSI 的纯文本。 */
+function runChat(env: NodeJS.ProcessEnv): string {
+  const script = path.join(ROOT, 'scripts', 'run-with-node22.mjs')
+  const result = spawnSync(
+    process.execPath,
+    [script, '--disable-warning=ExperimentalWarning', '--import', './src/preflight.mjs', 'src/cli.ts', '--mock'],
+    { cwd: ROOT, input: 'exit\n', encoding: 'utf8', timeout: 30000, env },
+  )
+  assert.equal(result.status, 0, result.stderr)
+  return result.stdout
+}
+
+test('chat --mock 在管道下打印欢迎卡且没有任何 ANSI 转义', () => {
+  const stdout = runChat({ ...process.env, NO_COLOR: '1' })
+  assert.match(stdout, /agent-harness/)
+  assert.match(stdout, /MockChatClient/)
+  assert.match(stdout, /standard/)
+  assert.match(stdout, /╭─/)
+  assert.equal(stdout.includes('\x1b['), false)
+})
+
+test('chat --mock 未设 NO_COLOR 但输出是管道时，同样不产生 ANSI 转义', () => {
+  const env = { ...process.env }
+  delete env['NO_COLOR']
+  const stdout = runChat(env)
+  assert.match(stdout, /agent-harness/)
+  assert.equal(stdout.includes('\x1b['), false)
+})

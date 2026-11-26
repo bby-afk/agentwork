@@ -269,6 +269,11 @@ export function paint(segments: readonly Segment[]): string {
   return out
 }
 
+/** 完全不取样式的写出：非 TTY / NO_COLOR 时用，保证 stdout 没有任何 SGR。 */
+export function paintPlain(segments: readonly Segment[]): string {
+  return segments.map(part => part.text).join('')
+}
+
 /** 码点是否属于终端里占两格的东亚文字/全角符号。 */
 function isWideCodePoint(cp: number): boolean {
   return (

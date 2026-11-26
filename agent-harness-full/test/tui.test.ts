@@ -6,6 +6,7 @@ import {
   clipSegments,
   currentTheme,
   paint,
+  paintPlain,
   seg,
   segmentWidth,
   setTheme,
@@ -18,7 +19,13 @@ import {
 } from '../src/tui/ansi.ts'
 import { parseInline, renderMarkdown } from '../src/tui/markdown.ts'
 import { renderAnswerBox } from '../src/tui/answer-box.ts'
-import { renderBanner } from '../src/tui/banner.ts'
+import {
+  LOGO_MIN_WIDTH,
+  WELCOME_LOGO,
+  renderLogo,
+  renderWelcome,
+  type WelcomeInfo,
+} from '../src/tui/welcome.ts'
 import { THINKING_FRAMES, renderThinkingLine } from '../src/tui/thinking.ts'
 import { entryLines, formatMs, parseKeys, thinkingPanelRow, toolRow } from '../src/tui/app.ts'
 import { TranscriptProjector } from '../src/tui/transcript.ts'
@@ -176,10 +183,66 @@ test('thinkingPanelRow：思考面板一行显示，超宽裁剪且不换行', (
   assert.ok(segmentWidth(clipped) <= 16)
 })
 
-test('renderBanner：品牌框宽度自适应，不越界', () => {
-  const rows = renderBanner(48)
-  assert.ok(rows.some(row => row.map(part => part.text).join('').includes('agent-harness')))
-  for (const row of rows) assert.ok(segmentWidth(row) <= 48)
+const welcomeInfo: WelcomeInfo = {
+  preset: 'standard',
+  model: 'deepseek/deepseek-chat',
+  tools: 24,
+  themeName: 'dark',
+  hints: '↵ 提问 · /help 命令 · Ctrl+C 退出',
+}
+
+test('renderWelcome：欢迎卡内容齐全，边框完整且宽度自适应', () => {
+  const rows = renderWelcome(60, welcomeInfo)
+  const lines = rows.map(row => row.map(part => part.text).join(''))
+  const raw = lines.join('\n')
+  for (const text of [
+    'agent-harness', '事件溯源 agent', '运行信息', '按键',
+    'standard', 'deepseek/deepseek-chat', '24 个', 'dark', 'Ctrl+C 退出',
+  ]) {
+    assert.ok(raw.includes(text), `欢迎卡缺少 ${text}`)
+  }
+  assert.ok(lines[0]?.startsWith('╭'))
+  assert.ok(lines.at(-1)?.startsWith('╰'))
+  for (const row of rows) assert.ok(segmentWidth(row) <= 60)
+  assert.ok(rows.some(row => paint(row).includes(theme.accent)))
+})
+
+test('renderLogo：窄屏退回单行标题，宽屏返回艺术字', () => {
+  assert.deepEqual(renderLogo(20), ['◆  agent-harness'])
+  assert.deepEqual(renderLogo(LOGO_MIN_WIDTH - 1), ['◆  agent-harness'])
+  assert.deepEqual(renderLogo(LOGO_MIN_WIDTH), [...WELCOME_LOGO])
+  assert.equal(renderLogo(60).length, WELCOME_LOGO.length)
+  for (const line of WELCOME_LOGO) assert.ok(textWidth(line) <= LOGO_MIN_WIDTH - 4)
+  const narrow = renderWelcome(24, welcomeInfo).map(row => row.map(part => part.text).join('')).join('\n')
+  assert.ok(narrow.includes('◆  agent-harness'))
+})
+
+test('renderWelcome：超长字段与窄终端绝不越界，超出部分用省略号', () => {
+  const info: WelcomeInfo = { ...welcomeInfo, model: 'a'.repeat(200), cwd: '/very/long/path'.repeat(10) }
+  const rows = renderWelcome(24, info)
+  const raw = rows.map(row => row.map(part => part.text).join('')).join('\n')
+  for (const row of rows) assert.ok(segmentWidth(row) <= 24)
+  assert.ok(raw.includes('…'))
+})
+
+test('换主题不动欢迎卡布局，mono 不产生颜色码', () => {
+  const widths = renderWelcome(56, welcomeInfo).map(row => segmentWidth(row)).join(',')
+  try {
+    for (const name of themeNames) {
+      setTheme(name)
+      assert.equal(renderWelcome(56, welcomeInfo).map(row => segmentWidth(row)).join(','), widths, name)
+    }
+    setTheme('mono')
+    const painted = renderWelcome(56, welcomeInfo).map(row => paint(row)).join('')
+    assert.equal(/3[0-7]m|4[0-7]m|9[0-7]m|38;2|48;2/.test(painted), false)
+  } finally {
+    setTheme('dark')
+  }
+})
+
+test('paintPlain：完全不产生 SGR 转义', () => {
+  assert.equal(paintPlain([seg('你好', theme.accent), seg('x')]), '你好x')
+  assert.equal(paintPlain(renderWelcome(50, welcomeInfo)[0] ?? []).includes('\x1b['), false)
 })
 
 test('renderAnswerBox：回答被装进带标题的边框，保留 markdown 样式宽度', () => {
