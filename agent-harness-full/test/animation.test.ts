@@ -40,6 +40,24 @@ test('renderScene：同样的输入结果相同，tick 推进时画面变化', (
   assert.notDeepEqual(raw(renderScene(40, 7)), raw(renderScene(40, 7 + SCENE_PERIOD)))
 })
 
+test('小猫只在障碍逼近时起跳，障碍远离时落地', () => {
+  const lines = (tick: number): string[] =>
+    renderScene(40, tick).map(row => row.map(part => part.text).join(''))
+  const face = '██●●█'
+  const ticks = Array.from({ length: SCENE_PERIOD }, (_, i) => i)
+  // 上身（耳朵在 y 行、脸在 y+1 行）明显高于地面行即算跳起。
+  const airborne = ticks.find(
+    tick => (lines(tick)[0] ?? '').includes(face) || (lines(tick)[1] ?? '').includes(face),
+  )
+  const grounded = ticks.find(
+    tick => !(lines(tick)[0] ?? '').includes(face) && !(lines(tick)[1] ?? '').includes(face),
+  )
+  assert.ok(airborne !== undefined, '障碍逼近时小猫应该跳到顶部')
+  assert.ok((lines(airborne)[5] ?? '').includes('▄▄'), '起跳时地面应有障碍')
+  assert.ok(grounded !== undefined, '障碍远离时小猫应该落地')
+  assert.ok((lines(grounded)[3] ?? '').includes(face), '落地时小猫在地面行')
+})
+
 test('sceneLevel：每个周期进一关', () => {
   assert.equal(sceneLevel(0), 1)
   assert.equal(sceneLevel(SCENE_PERIOD - 1), 1)

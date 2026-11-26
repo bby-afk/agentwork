@@ -1,9 +1,10 @@
 /**
- * 启动欢迎卡里的像素闯关动画：纯渲染，不持有计时器也不做 I/O。
+ * 启动欢迎卡里的小猫闯关动画：纯渲染，不持有计时器也不做 I/O。
  *
  * 相位由调用方以整数 tick 传入，因此同样的 (width, tick, burstTick) 永远产出
- * 同样的行，方便单测。所有样式取自 ansi.ts 的语义主题键，布局宽度只由
- * textWidth / segmentWidth 决定，切换主题不改布局，mono 也不产生颜色码。
+ * 同样的行，方便单测。障碍从右向左滚动，小猫在障碍逼近时起跳、越过再落地。
+ * 所有样式取自 ansi.ts 的语义主题键，布局宽度只由 textWidth / segmentWidth
+ * 决定，切换主题不改布局，mono 也不产生颜色码。
  */
 
 import { clipSegments, padSegments, seg, textWidth, theme, type Segment } from './ansi.ts'
@@ -16,9 +17,14 @@ export const SCENE_PERIOD = 24
 /** 发送反馈持续的 tick 数。 */
 export const BURST_TICKS = 5
 
-const RUN_A: readonly string[] = [' ▄▀', '███', '▀ ▀']
-const RUN_B: readonly string[] = [' ▄▀', '███', ' ▀▀']
-const JUMP: readonly string[] = [' ▄▄ ', '████', '▀  ▀']
+/** 5 列 × 3 行的小猫：尖耳朵、脸与眼睛、腿；尾巴单独画在右侧。 */
+const CAT_RUN_A: readonly string[] = ['█   █', '██●●█', ' █ █ ']
+const CAT_RUN_B: readonly string[] = ['█   █', '██●●█', '  ██ ']
+const CAT_JUMP: readonly string[] = ['█   █', '██●●█', '▀   ▀']
+
+/** 小猫固定在左侧，障碍从右往左滚过来。 */
+const CAT_X = 4
+const OBSTACLE_SPACING = 13
 
 interface Cell {
   readonly text: string
@@ -75,51 +81,64 @@ export function burstProgress(tick: number, burstTick: number | null): number {
   return progress >= 0 && progress < BURST_TICKS ? progress : -1
 }
 
+/** 第 i 个障碍当前所在的列；从右向左移动，出界后从右侧重新出现。 */
+function obstacleX(tick: number, index: number, width: number): number {
+  const span = width + OBSTACLE_SPACING + 6
+  return ((((index * OBSTACLE_SPACING - tick) % span) + span) % span) - 3
+}
+
 /** 6 行场景，每行恰好 width 显示列。 */
 export function renderScene(width: number, tick: number, burstTick: number | null = null): Segment[][] {
   const w = Math.max(1, Math.floor(width))
   const grid = makeGrid(w)
-  const phase = ((tick % SCENE_PERIOD) + SCENE_PERIOD) % SCENE_PERIOD
   const level = sceneLevel(tick)
   const bursting = burstProgress(tick, burstTick) >= 0
+  const catX = Math.min(CAT_X, Math.max(1, w - 10))
 
-  // 星空。
-  for (let i = 0; i < 4; i += 1) put(grid, w, 0, (tick + i * 7) % w, '·', theme.meta)
-
-  // 关卡标签；中文按显示宽度占位，超宽时从左截断。
+  // 稀疏星空与关卡标签；中文按显示宽度占位，超宽时从左截断。
+  for (let i = 0; i < 3; i += 1) put(grid, w, 0, (tick + i * 11) % w, '·', theme.meta)
   let label = `关卡 ${level} ★${level * 3}`
   if (bursting) label += ' CLEAR!'
   while (textWidth(label) > w) label = label.slice(1)
   put(grid, w, 0, w - textWidth(label), label, bursting ? theme.success : theme.accent)
 
-  // 浮空平台与地面。
-  const drift = (tick * 2) % (w + 6)
-  putRun(grid, w, 1, w - drift, 6, '▀', theme.border)
-  putRun(grid, w, 3, (w - Math.floor(drift / 2)) % w, 8, '▀', theme.border)
+  // 地面与障碍。
   putRun(grid, w, 5, 0, w, '▀', theme.border)
+  const obstacles: number[] = []
   for (let i = 0; i < 3; i += 1) {
-    const spike = (w - ((tick * 2 + i * 9) % (w + 9))) | 0
-    if (spike >= 0 && spike < w) put(grid, w, 5, spike, '▲', theme.toolRun)
+    const x = obstacleX(tick, i, w)
+    obstacles.push(x)
+    if (x >= 0 && x + 1 < w) put(grid, w, 5, x, '▄▄', theme.toolRun)
   }
 
-  // 小人：8–18 tick 之间按正弦弧线跃起，burst 期间固定在空中姿态。
-  const x = Math.floor(tick * 0.5) % Math.max(1, w - 4)
-  const airborne = phase >= 8 && phase < 18
-  const y = bursting ? 2 : airborne ? 4 - Math.round(3 * Math.sin(((phase - 8) / 10) * Math.PI)) : 4
-  const sprite = bursting || airborne ? JUMP : Math.floor(tick / 2) % 2 === 0 ? RUN_A : RUN_B
+  // 小猫只在障碍逼近时起跳：距离 6→0→-1 对应起跳、越过与落地。
+  let nearest: number | null = null
+  for (const x of obstacles) {
+    const distance = x - catX
+    if (distance >= -1 && distance <= 6 && (nearest === null || distance < nearest)) nearest = distance
+  }
+  let y = 2
+  if (nearest !== null) {
+    const progress = (6 - nearest) / 7
+    y = 2 - Math.round(2 * Math.sin(Math.PI * progress))
+  }
+  if (bursting) y = 0
+  const sprite = bursting || y < 2 ? CAT_JUMP : tick % 2 === 0 ? CAT_RUN_A : CAT_RUN_B
   for (let r = 0; r < sprite.length; r += 1) {
     const line = sprite[r] ?? ''
     for (let c = 0; c < line.length; c += 1) {
-      put(grid, w, y + r, x + c, line[c] ?? '', theme.accent)
+      put(grid, w, y + r, catX + c, line[c] ?? '', theme.accent)
     }
   }
+  // 尾巴：跑动时下垂，跳起时上扬。
+  put(grid, w, y + 2, catX + 5, bursting || y < 2 ? '▀' : '▄', theme.accent)
 
-  // 发送反馈：火花、地面高亮。
+  // 发送反馈：火花与地面高亮。
   if (bursting) {
-    for (const [dx, dy] of [[-2, -1], [3, -1], [-1, -2], [4, -2], [0, -3]] as const) {
-      put(grid, w, y + dy, x + dx, '✦', theme.success)
+    for (const [dx, dy] of [[-2, 3], [6, 3], [-1, 4], [7, 4], [2, 1]] as const) {
+      put(grid, w, y + dy, catX + dx, '✦', theme.success)
     }
-    putRun(grid, w, 5, Math.max(0, x - 3), 7, '▀', theme.success)
+    putRun(grid, w, 5, Math.max(0, catX - 3), 12, '▀', theme.success)
   }
 
   return grid.map(rowSegments)
@@ -127,8 +146,8 @@ export function renderScene(width: number, tick: number, burstTick: number | nul
 
 /** 压缩模式用的单行标题。 */
 export function renderSceneTitle(width: number, tick: number, level: number): Segment[] {
-  const walker = tick % 2 === 0 ? '▶' : '▶▶'
-  const text = `◆ agent-harness  关卡 ${level} ${walker}`
+  const cat = tick % 2 === 0 ? '=^..^=' : '=-..-='
+  const text = `◆ agent-harness  关卡 ${level} ${cat}`
   return padSegments(clipSegments([seg(text, theme.accent)], Math.floor(width)), Math.floor(width))
 }
 
