@@ -14,7 +14,7 @@ import {
   type AssistantMessage,
   type SessionEvent,
 } from '../src/index.ts'
-import { textBlock } from '../src/app/core/llm/index.ts'
+import { textBlock } from '../src/core/llm/index.ts'
 
 function assistant(content: AssistantContent[]): AssistantMessage {
   return { id: newMessageId('assistant'), role: 'assistant', content }
@@ -202,7 +202,7 @@ test('取消后为未执行的工具调用补写 TOOL_NOT_STARTED 结果', async
 })
 
 test('缺少 API Key 时 DeepSeek 客户端在构造期失败', async () => {
-  const { DeepSeekChatClient } = await import('../src/app/core/llm/index.ts')
+  const { DeepSeekChatClient } = await import('../src/core/llm/index.ts')
   const previous = process.env['DEEPSEEK_API_KEY']
   delete process.env['DEEPSEEK_API_KEY']
   try {

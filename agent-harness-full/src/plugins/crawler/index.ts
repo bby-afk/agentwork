@@ -15,9 +15,9 @@
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
-import { DEFAULT_DB_PATH } from '../../../crawler/crawl.ts'
-import { CrawlStore } from '../../../crawler/state.ts'
-import type { CrawlStats, SeriesSummary, StoredSeries } from '../../../crawler/state.ts'
+import { DEFAULT_DB_PATH } from '../../crawler/crawl.ts'
+import { CrawlStore } from '../../crawler/state.ts'
+import type { CrawlStats, SeriesSummary, StoredSeries } from '../../crawler/state.ts'
 import type { ToolDefinition } from '../../core/tools/index.ts'
 
 /** 列剧时默认与最多返回几部。 */
@@ -32,7 +32,7 @@ const MAX_EPISODE_LIMIT = 50
 const DESCRIPTION_LIMIT = 160
 
 /** 随仓库发布的示例库：按相对本文件的位置解析，不受进程工作目录影响。 */
-export const SAMPLE_DB_PATH = fileURLToPath(new URL('../../../../share/sample.sqlite', import.meta.url))
+export const SAMPLE_DB_PATH = fileURLToPath(new URL('../../../share/sample.sqlite', import.meta.url))
 
 /** 改用示例库时附在结果末尾的说明。 */
 const SAMPLE_NOTE = '注意：以上是随仓库发布的示例库（20 部剧），不是站点全量；跑过 npm run crawl 后会自动改读 data/hongguo.sqlite。'

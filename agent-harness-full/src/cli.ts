@@ -13,14 +13,14 @@
 
 import readline from 'node:readline/promises'
 
-import type { Agent } from './app/core/agent/index.ts'
-import { runTurn } from './app/core/agent-loop/index.ts'
+import type { Agent } from './core/agent/index.ts'
+import { runTurn } from './core/agent-loop/index.ts'
 import { currentTheme, paint, paintPlain } from './tui/ansi.ts'
 import { renderWelcome, type WelcomeInfo } from './tui/welcome.ts'
-import { DeepSeekChatClient, messageText } from './app/core/llm/index.ts'
-import type { ChatClient } from './app/core/llm/index.ts'
-import type { PresetRow } from './app/plugins/preset/types.ts'
-import type { PresetRegistry } from './app/plugins/preset/registry.ts'
+import { DeepSeekChatClient, messageText } from './core/llm/index.ts'
+import type { ChatClient } from './core/llm/index.ts'
+import type { PresetRow } from './plugins/preset/types.ts'
+import type { PresetRegistry } from './plugins/preset/registry.ts'
 import { listSessions, loadSession, saveSession } from './app/persistence.ts'
 import {
   ROOT,

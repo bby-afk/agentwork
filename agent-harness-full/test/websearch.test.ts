@@ -7,7 +7,7 @@ import {
   parseBingResults,
   renderResults,
   type SearchResult,
-} from '../src/app/plugins/websearch/index.ts'
+} from '../src/plugins/websearch/index.ts'
 
 /** 一段贴近 cn.bing.com 真实结构的结果页片段：两条正常结果 + 两条残缺结果。 */
 const BING_HTML = `

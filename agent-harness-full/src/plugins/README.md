@@ -1,6 +1,6 @@
-# `app/plugins`
+# `plugins`
 
-应用层插件的存放目录。插件是"往 agent 上挂新能力"的唯一入口：
+能力插件的存放目录。插件是"往 agent 上挂新能力"的唯一入口：
 `core/` 不依赖本目录，插件只通过 `core` 的公开 API 接入
 （`Scope.registerTool`、`SystemPrompt`、`Agent`），保证把 `core` 单独拷走时仍然自包含。
 

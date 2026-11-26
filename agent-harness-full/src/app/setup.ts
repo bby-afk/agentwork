@@ -3,19 +3,19 @@
  *
  * CLI（`src/cli.ts`）和 TUI（`src/tui/main.ts`）共用这一份，避免两个入口的
  * 能力清单和提示词各说各话。这里不再手写工具数组：能看见什么工具、用哪段
- * 系统提示词，全部由 `src/app/plugins/preset/` 里的声明装配出来。
+ * 系统提示词，全部由 `src/plugins/preset/` 里的声明装配出来。
  */
 
 import path from 'node:path'
 
-import { Agent } from './core/agent/index.ts'
-import { runTurn } from './core/agent-loop/index.ts'
-import { MockChatClient, newMessageId, textBlock } from './core/llm/index.ts'
-import type { AssistantMessage, ChatClient } from './core/llm/index.ts'
-import { foldRequestHeader, Session } from './core/session/index.ts'
-import { createPresetRegistry } from './plugins/preset/presets.ts'
-import type { PresetRegistry } from './plugins/preset/registry.ts'
-import { setSubagentFactory } from './plugins/subagent/index.ts'
+import { Agent } from '../core/agent/index.ts'
+import { runTurn } from '../core/agent-loop/index.ts'
+import { MockChatClient, newMessageId, textBlock } from '../core/llm/index.ts'
+import type { AssistantMessage, ChatClient } from '../core/llm/index.ts'
+import { foldRequestHeader, Session } from '../core/session/index.ts'
+import { createPresetRegistry } from '../plugins/preset/presets.ts'
+import type { PresetRegistry } from '../plugins/preset/registry.ts'
+import { setSubagentFactory } from '../plugins/subagent/index.ts'
 
 /** 文件类工具的活动范围：进程启动目录。 */
 export const ROOT = process.cwd()

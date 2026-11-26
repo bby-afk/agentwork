@@ -16,7 +16,7 @@ import {
   createSubagentTool,
   setSubagentFactory,
   type SubagentRequest,
-} from '../src/app/plugins/subagent/index.ts'
+} from '../src/plugins/subagent/index.ts'
 
 function assistant(content: AssistantMessage['content']): AssistantMessage {
   return { id: newMessageId('assistant'), role: 'assistant', content }

@@ -11,8 +11,8 @@
  * 与 `npm run chat` 共用 src/app/setup.ts 装配的 preset，只是换了一层皮。
  */
 
-import type { Agent } from '../app/core/agent/index.ts'
-import { DeepSeekChatClient, type ChatClient } from '../app/core/llm/index.ts'
+import type { Agent } from '../core/agent/index.ts'
+import { DeepSeekChatClient, type ChatClient } from '../core/llm/index.ts'
 import {
   configureAppModel,
   createAppAgent,

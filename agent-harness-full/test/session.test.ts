@@ -20,7 +20,7 @@ import {
   type ToolSchema,
   type UserMessage,
 } from '../src/index.ts'
-import { textBlock } from '../src/app/core/llm/index.ts'
+import { textBlock } from '../src/core/llm/index.ts'
 
 let idCounter = 0
 function nextId(prefix: string): string {

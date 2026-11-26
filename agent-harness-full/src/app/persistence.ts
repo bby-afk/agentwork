@@ -8,8 +8,8 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
-import { SessionStore } from './core/session/index.ts'
-import type { Session, SessionSnapshot } from './core/session/index.ts'
+import { SessionStore } from '../core/session/index.ts'
+import type { Session, SessionSnapshot } from '../core/session/index.ts'
 
 /** 默认会话名。 */
 export const DEFAULT_SESSION_NAME = 'default'

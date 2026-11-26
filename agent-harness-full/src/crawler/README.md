@@ -66,7 +66,7 @@ npm run crawl -- --limit 0 --rate 1 # 抓完 sitemap 中的全部详情页
 
 ## 给 agent 用
 
-抓取进程与 agent 内核分开：`src/app/plugins/crawler/` 把这份 SQLite 开成两个只读工具
+抓取进程与 agent 内核分开：`src/plugins/crawler/` 把这份 SQLite 开成两个只读工具
 （`crawl_status`、`search_series`），以 `readOnly` 方式打开数据库——不建表、不写入、不联网，
 也绝不顺手建一个空库。工具通过 preset 目录挂进 `standard` 与 `research`。
 

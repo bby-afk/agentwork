@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { assertPublicHttpUrl, createFetchPageTool } from '../src/app/plugins/websearch/index.ts'
+import { assertPublicHttpUrl, createFetchPageTool } from '../src/plugins/websearch/index.ts'
 
 const context = { callId: 'c1', sessionId: 's1' }
 

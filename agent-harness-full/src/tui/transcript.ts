@@ -7,8 +7,8 @@
  * `●`，`tool/result` 到达再翻成带耗时的 `▶`——耗时直接取两条事件的 time 差。
  */
 
-import { messageText } from '../app/core/llm/index.ts'
-import type { SessionEvent } from '../app/core/session/index.ts'
+import { messageText } from '../core/llm/index.ts'
+import type { SessionEvent } from '../core/session/index.ts'
 
 /** 屏幕上的一个条目。 */
 export type TuiEntry =

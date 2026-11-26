@@ -8,13 +8,13 @@
   },
   "relationship": "Trimmed derivative. The module layout, public concepts, event names and invariants are taken from the upstream core packages; implementations are reduced and rewritten against dependency-free Node APIs to remove internal packages such as Cordis, branding and protocol libraries. Not a verbatim copy. The commit above is the reference snapshot.",
   "mapping": {
-    "src/app/core/agent": "packages/core/agent",
-    "src/app/core/agent-loop": "packages/core/agent-loop",
-    "src/app/core/llm": "packages/llm",
-    "src/app/core/scope": "packages/core/scope",
-    "src/app/core/session": "packages/core/session",
-    "src/app/core/system-prompt": "packages/core/system-prompt",
-    "src/app/core/tools": "packages/core/tools"
+    "src/core/agent": "packages/core/agent",
+    "src/core/agent-loop": "packages/core/agent-loop",
+    "src/core/llm": "packages/llm",
+    "src/core/scope": "packages/core/scope",
+    "src/core/session": "packages/core/session",
+    "src/core/system-prompt": "packages/core/system-prompt",
+    "src/core/tools": "packages/core/tools"
   },
   "intentionalSimplifications": [
     "No Cordis context, services, dependency injection, per-agent scope or Agent factory.",

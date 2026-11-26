@@ -11,11 +11,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 
-import { createCrawlerTools, resolveCrawlerDb, SAMPLE_DB_PATH } from '../src/app/plugins/crawler/index.ts'
+import { createCrawlerTools, resolveCrawlerDb, SAMPLE_DB_PATH } from '../src/plugins/crawler/index.ts'
 import { DEFAULT_DB_PATH } from '../src/crawler/crawl.ts'
 import type { ExtractedSeries } from '../src/crawler/extract.ts'
 import { CrawlStore } from '../src/crawler/state.ts'
-import type { ToolDefinition } from '../src/app/core/tools/index.ts'
+import type { ToolDefinition } from '../src/core/tools/index.ts'
 
 const HOST = 'hongguoduanju.com'
 const CONTEXT = { callId: 'c1', sessionId: 's1' }

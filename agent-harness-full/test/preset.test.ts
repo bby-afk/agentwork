@@ -11,14 +11,14 @@ import {
   type AssistantMessage,
   type ChatClient,
 } from '../src/index.ts'
-import { PresetRegistry, definitionProblem } from '../src/app/plugins/preset/registry.ts'
-import { SHIPPED_PRESETS, createCatalog, createPresetRegistry } from '../src/app/plugins/preset/presets.ts'
+import { PresetRegistry, definitionProblem } from '../src/plugins/preset/registry.ts'
+import { SHIPPED_PRESETS, createCatalog, createPresetRegistry } from '../src/plugins/preset/presets.ts'
 import type {
   CatalogContribution,
   CatalogEntry,
   PresetComposition,
   PresetDefinition,
-} from '../src/app/plugins/preset/types.ts'
+} from '../src/plugins/preset/types.ts'
 
 const MODEL = 'deepseek-test'
 

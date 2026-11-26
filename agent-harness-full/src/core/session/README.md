@@ -40,7 +40,7 @@ Session.create(seed?) → append(...) → deriveMessages()
 | [`known-event-types.ts`](known-event-types.ts) | 当前构建认识的事件词汇表 |
 | [`json.ts`](json.ts) | 无损 JSON 校验与递归冻结 |
 
-逐文件说明在 [`docs/session`](../../../docs/session/)。
+逐文件说明在 [`docs/session`](../../docs/session/)。
 
 ## 与生产实现的差别
 

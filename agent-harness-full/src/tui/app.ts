@@ -5,11 +5,11 @@
  * 一轮进行中再按回车会把提问排进队列，状态栏的"待处理 N"就是这个队列的长度。
  */
 
-import type { Agent } from '../app/core/agent/index.ts'
-import { runTurn } from '../app/core/agent-loop/index.ts'
-import { messageText, type ChatClient } from '../app/core/llm/index.ts'
-import type { SessionEvent } from '../app/core/session/index.ts'
-import type { PresetRegistry } from '../app/plugins/preset/registry.ts'
+import type { Agent } from '../core/agent/index.ts'
+import { runTurn } from '../core/agent-loop/index.ts'
+import { messageText, type ChatClient } from '../core/llm/index.ts'
+import type { SessionEvent } from '../core/session/index.ts'
+import type { PresetRegistry } from '../plugins/preset/registry.ts'
 import {
   clipSegments,
   currentTheme,

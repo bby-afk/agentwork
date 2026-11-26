@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
-import { createPresetRegistry, loadPresetFiles, PRESETS_DIR } from '../src/app/plugins/preset/presets.ts'
+import { createPresetRegistry, loadPresetFiles, PRESETS_DIR } from '../src/plugins/preset/presets.ts'
 
 function setup(): { root: string; dir: string } {
   const root = mkdtempSync(path.join(tmpdir(), 'agent-harness-preset-'))
