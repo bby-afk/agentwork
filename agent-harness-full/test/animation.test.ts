@@ -40,18 +40,59 @@ test('renderScene：同样的输入结果相同，tick 推进时画面变化', (
   assert.notDeepEqual(raw(renderScene(40, 7)), raw(renderScene(40, 7 + SCENE_PERIOD)))
 })
 
-test('小猫只在障碍逼近时起跳，障碍远离时落地', () => {
+test('机器人只在障碍逼近时起跳，障碍远离时落地', () => {
   const lines = (tick: number): string[] =>
     renderScene(40, tick).map(row => row.map(part => part.text).join(''))
-  const face = '● ▽ ●'
+  const face = 'o o'
   const ticks = Array.from({ length: SCENE_PERIOD }, (_, i) => i)
   // 脸在 y+2 行：跳起时在行 2，落地时在行 3。
   const airborne = ticks.find(tick => (lines(tick)[2] ?? '').includes(face))
   const grounded = ticks.find(tick => (lines(tick)[3] ?? '').includes(face))
-  assert.ok(airborne !== undefined, '障碍逼近时小猫应该跳到顶部')
-  assert.ok((lines(airborne)[6] ?? '').includes('▄▄'), '起跳时地面应有障碍')
-  assert.ok(grounded !== undefined, '障碍远离时小猫应该落地')
-  assert.ok((lines(grounded)[5] ?? '').split('█').length - 1 >= 4, '落地时应该看得到四条腿')
+  assert.ok(airborne !== undefined, '障碍逼近时机器人应该跳到顶部')
+  const ground = lines(airborne)[6] ?? ''
+  assert.ok(['▄▄', '▄▄▄', '▄█▄', '▄▀▄', '▲▲▲'].some(shape => ground.includes(shape)), '起跳时地面应有障碍')
+  assert.ok(grounded !== undefined, '障碍远离时机器人应该落地')
+  assert.ok((lines(grounded)[5] ?? '').split('█').length - 1 >= 2, '落地时应该看得到两条腿')
+})
+
+test('障碍形状轮转，画面上不只有一种障碍', () => {
+  const shapes = ['▄▄', '▄▄▄', '▄█▄', '▄▀▄', '▲▲▲']
+  const seen = new Set<string>()
+  for (let tick = 0; tick < SCENE_PERIOD; tick += 1) {
+    const ground = renderScene(40, tick).map(row => row.map(part => part.text).join(''))[6] ?? ''
+    for (const shape of shapes) if (ground.includes(shape)) seen.add(shape)
+  }
+  assert.ok(seen.size >= 3, `障碍种类太少：${[...seen].join(',')}`)
+})
+
+test('高处横梁逼近时机器人下蹲，冲突区不再出现地面障碍', () => {
+  const ticks = Array.from({ length: SCENE_PERIOD * 4 }, (_, i) => i)
+  let crouchRows: string[] | undefined
+  for (const tick of ticks) {
+    const rows = renderScene(40, tick).map(row => row.map(part => part.text).join(''))
+    if (
+      (rows[1] ?? '').includes('▀▀▀')
+      && (rows[3] ?? '').includes('▄███▄') // 整个人下移一行
+      && (rows[4] ?? '').includes('o o')
+      && (rows[5] ?? '').includes('▀███▀')
+    ) {
+      crouchRows = rows
+      break
+    }
+  }
+  assert.ok(crouchRows !== undefined, '横梁逼近时应该出现下蹲姿态')
+  // 下蹲冲突区内不应该同时画地面障碍，避免跳/蹲两套判定打架。
+  const nearGround = (crouchRows[6] ?? '').slice(3, 13)
+  assert.equal(/[▄█▲]/.test(nearGround), false, `下蹲时脚下仍有障碍：${nearGround}`)
+})
+
+test('同一帧不会同时出现跳跃障碍与下蹲障碍', () => {
+  for (let tick = 0; tick < SCENE_PERIOD * 4; tick += 1) {
+    const rows = renderScene(40, tick).map(row => row.map(part => part.text).join(''))
+    const overheadNear = (rows[1] ?? '').slice(0, 13).includes('▀▀▀')
+    const groundNear = /[▄█▲]/.test((rows[6] ?? '').slice(3, 13))
+    assert.ok(!(overheadNear && groundNear), `tick ${tick} 两种障碍同时出现`)
+  }
 })
 
 test('sceneLevel：每个周期进一关', () => {

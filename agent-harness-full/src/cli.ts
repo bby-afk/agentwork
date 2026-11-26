@@ -151,7 +151,7 @@ async function main(): Promise<number> {
     process.stdout.write(`${renderWelcome(width, info).map(emit).join('\n')}\n`)
   }
 
-  // 动画状态：TTY 下循环播放，首次发送播放 burst 后定格。
+  // 动画状态：TTY 下一直循环播放，发送只触发一次短 burst，播完继续跑。
   let cliAnimTimer: ReturnType<typeof setInterval> | null = null
   let animTick = 0
   let burstTick: number | null = null
@@ -168,11 +168,8 @@ async function main(): Promise<number> {
     const offsetFromPrompt = Math.max(1, animatedRows.length - 1)
     cliAnimTimer = setInterval(() => {
       animTick += 1
-      if (burstTick !== null && animTick - burstTick >= BURST_TICKS) {
-        burstTick = null
-        stopCliAnimation()
-        return
-      }
+      // burst 到期只清状态，回到普通循环；不再定格。
+      if (burstTick !== null && animTick - burstTick >= BURST_TICKS) burstTick = null
       process.stdout.write(renderSceneRepaintScript(width, animTick, burstTick, offsetFromPrompt, paint))
     }, 100)
     cliAnimTimer.unref()
@@ -276,9 +273,6 @@ async function main(): Promise<number> {
     const input = raw.trim()
     if (input === 'exit' || input === 'quit') break
     if (input.length === 0) continue
-    // 命令不触发 burst，但同样要停止重绘，避免后续输出被固定位置覆盖。
-    if (input.startsWith('/')) stopCliAnimation()
-
     if (input === '/history') {
       printHistory(agent)
       continue
@@ -365,8 +359,6 @@ async function main(): Promise<number> {
         : {}),
     }).finally(() => {
       activeTurn = null
-      // burst 期间若 ticker 已自行停止，这里只是幂等兜底。
-      if (burstTick === null) stopCliAnimation()
     })
     if (reasoningStarted && !reasoningEnded) process.stderr.write('\n')
     if (streaming) process.stdout.write('\n')
