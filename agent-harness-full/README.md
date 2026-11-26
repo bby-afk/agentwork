@@ -30,14 +30,15 @@
 | [`src/plugins/websearch`](src/plugins/websearch/) | `web-search`（Bing / Tavily）与 `fetch_page` |
 | [`src/plugins/crawler`](src/plugins/crawler/) | `crawl_status` / `search_series`：只读抓取库里的短剧元数据 |
 | [`src/app/setup.ts`](src/app/setup.ts) | 应用装配：取注册表、按 preset 造 Agent、切换与重开 |
+| [`src/utils`](src/utils/) | 通用工具预留目录（当前为空） |
 | [`src/cli.ts`](src/cli.ts) | 交互式命令行入口，可被管道驱动 |
 | [`src/tui`](src/tui/) | 全屏 TUI 入口（raw mode 键盘、逐帧重绘、事件投影） |
 | [`src/crawler`](src/crawler/) | 独立的受控元数据爬虫（M1），不依赖 core |
 | [`share/sample.sqlite`](share/sample.sqlite) | 随仓库发布的示例元数据库（20 部剧），让 clone 后不爬也能查 |
 | [`src/index.ts`](src/index.ts) | 统一出口 |
 
-`src/` 下三块平级：`core/` 是内核，`plugins/` 是通过 core 公开 API 接入的能力包，
-`app/` 只放装配与持久化（`setup.ts`、`persistence.ts`，`utils/` 还是占位目录）。
+`src/` 下四块平级：`core/` 是内核，`plugins/` 是通过 core 公开 API 接入的能力包，
+`app/` 只放装配与持久化（`setup.ts`、`persistence.ts`）；`utils/` 是预留目录，目前还是空的。
 `core/` 不依赖 `plugins/`，把内核单独拷走仍然自包含。
 
 各包的 README 说明公开 API 与简化边界；session 各模块的细节在 [`docs/session`](docs/session/)。
