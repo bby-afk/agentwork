@@ -48,7 +48,7 @@
 ```sh
 npm install                   # 只有 typescript 与 @types/node，运行时零依赖
 cp .env.example .env          # 填 DEEPSEEK_API_KEY；不填也能跑下面的 --mock
-npm run typecheck && npm test # 185 个用例，全部离线
+npm run typecheck && npm test # 187 个用例，全部离线
 npm run chat -- --mock        # 无 Key、无网络，跑通「请求→工具→回灌→回复」
 ```
 
@@ -56,7 +56,7 @@ npm run chat -- --mock        # 无 Key、无网络，跑通「请求→工具�
 
 ```sh
 npm run chat                  # 真实 DeepSeek，Key 从 .env 读
-npm run tui                   # 同一个内核的全屏界面
+npm run tui                   # 同一个内核的分层终端界面
 ```
 
 ### Node 版本不用自己操心
@@ -80,7 +80,7 @@ Node 22+ 即可。
 npm run chat                    # 真实 DeepSeek，Key 取自 .env 的 DEEPSEEK_API_KEY
 npm run chat -- --mock          # 无 Key 时用脚本客户端跑通「请求→工具→回灌→回复」
 npm run chat -- --preset minimal  # 只给只读文件工具，不给联网
-npm run tui                     # 全屏 TUI，同一个会话内核换一层皮
+npm run tui                     # TUI 版分层界面，同一个会话内核换一层皮
 npm run tui -- --mock --preset research
 npm run tui -- --theme light    # 白底终端用 light，没真彩色就用 mono
 npm run chat -- --model deepseek-reasoner --temperature 0.2 --max-tokens 4096
@@ -89,14 +89,14 @@ npm run chat -- --model deepseek-reasoner --temperature 0.2 --max-tokens 4096
 `--model` / `--temperature`（0–2）/ `--max-tokens` 对 `chat` 与 `tui` 都有效，也可在 `.env` 里设
 `DEEPSEEK_MODEL`；命令行参数优先。采样参数会写进 `request/header`，所以恢复会话后仍用同一套配置。
 
-两个前端启动都会显示一张欢迎卡，由 `src/tui/welcome.ts` 与 `src/tui/animation.ts` 共用渲染：卡片里
-有一个像素小机器人在障碍逼近时起跳、越过再落地，遇到高处横梁会压低身体钻过去，跑动时手脚交替挥动（`LV N` 每 2.4 秒进一关），用户发送消息时播放一段 `✦ CLEAR!` 反馈动画。
-动画是装饰性的，不与轮次或工具事件绑定。
+两个前端都采用**分层布局**，动画由 `src/tui/animation.ts` 共用渲染：终端顶部是一张 16 行欢迎卡，
+里面小机器人跑动、遇障起跳、遇横梁下蹲，每 2.4 秒进一关（`LV N`）；用户发送消息时播放一次
+`✦ CLEAR!` 反馈，随后继续循环。完整 16 行卡片常驻，不会压缩；把终端拉高即可同时看到更多问答。卡片只在原地重绘、不写换行。
 
-TUI 的卡片常驻上方：首屏是完整 16 行卡片，发送后切成紧凑模式给对话让出空间，终端太矮时压成一行标题。
-CLI 是行式终端，无法把卡片真正钉在顶部：真实终端里动画一直循环播放，发送时播放一次反馈后继续循环。
-对话输出滚满一屏后卡片会随之滚出视野，这是不接管终端的代价。管道或 `NO_COLOR` 下仍打印最初的静态卡
-（保留 ASCII 字标），没有任何 ANSI 转义或动画字形。CLI 没有 `--theme`，用默认深色主题。
+问答从卡片下方起**纯追加**输出，因此可以用终端原生回滚（滚轮 / Shift-PgUp）查看完整历史。
+代价是回滚画面最上面 16 行会被卡片盖住。TUI 不再使用备用屏，也不做应用内滚动；方向键交还终端。
+管道或 `NO_COLOR` 下只在启动时打印一次静态卡片，没有任何 ANSI 转义或动画字形。
+CLI 没有 `--theme`，用默认深色主题。
 
 ### TUI 主题
 
@@ -167,6 +167,7 @@ console.log(agent.session.events())
 由目录（`createCatalog`）装配出来，所以「这个 Agent 能看见什么」是数据而不是装配代码里的分支。
 出厂四条：`standard`（读写 + 联网 + 抓取库查询）、`research`（只读 + 联网 + 抓取库查询）、
 `minimal`（只读，无网络，也查询不到抓取库）、`delegation`（只读 + 子 Agent 委派）。
+两条联网 preset 的 persona 都要求**先 web-search / fetch_page 联网查证**，本地抓取库只作离线兜底或交叉核对，不再优先查。
 
 把 JSON 声明放进 `.agent-harness/presets/*.json` 即可新增或按 id 覆盖 preset，
 `share/example-preset.json` 是可复制的样例；坏文件会在启动时报出，装配失败的 preset

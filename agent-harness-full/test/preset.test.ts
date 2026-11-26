@@ -264,6 +264,23 @@ test('目录条目自己校验 config', () => {
   )
 })
 
+test('联网 preset 的 persona 优先联网，本地抓取库只作兜底', () => {
+  for (const id of ['standard', 'research']) {
+    const definition = SHIPPED_PRESETS.find(row => row.id === id)
+    assert.ok(definition !== undefined, `缺少 ${id} preset`)
+    const persona = definition?.plugins.find(row => row.name === 'persona')
+    const rules = persona?.config?.['rules']
+    assert.ok(Array.isArray(rules), `${id} 的 persona 缺少 rules`)
+    const text = (rules as readonly unknown[]).join('\n')
+    assert.equal(text.includes('先查本地抓取库'), false, `${id} 仍把本地库放在优先位置`)
+    assert.ok(
+      text.includes('优先用 web-search / fetch_page 联网查证')
+        || text.includes('先用 web-search / fetch_page 联网查证'),
+      `${id} 没有要求优先联网`,
+    )
+  }
+})
+
 test('SHIPPED_PRESETS 只引用目录里有的插件', () => {
   const names = Object.keys(createCatalog(process.cwd()))
   for (const definition of SHIPPED_PRESETS) {

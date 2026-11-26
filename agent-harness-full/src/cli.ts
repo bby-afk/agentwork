@@ -6,7 +6,7 @@
  *   npm run chat                    真实 DeepSeek 模型，Key 取自 .env 的 DEEPSEEK_API_KEY
  *   npm run chat -- --mock          无 Key 环境用脚本客户端跑通"模型请求→工具→回灌→回复"
  *   npm run chat -- --preset minimal  只用某个 preset 的能力集合启动
- *   npm run tui                     全屏 TUI 版（同一套会话内核，见 src/tui/main.ts）
+ *   npm run tui                     同一套分层界面的 TUI 版（见 src/tui/main.ts）
  *
  * 工具与系统提示词来自 `src/app/setup.ts` 装配的 preset，两个入口共用同一份。
  */
@@ -17,7 +17,7 @@ import type { Agent } from './core/agent/index.ts'
 import { runTurn } from './core/agent-loop/index.ts'
 import { currentTheme, paint, paintPlain } from './tui/ansi.ts'
 import { renderWelcome, type WelcomeInfo } from './tui/welcome.ts'
-import { BURST_TICKS, renderDynamicWelcome, renderSceneRepaintScript } from './tui/animation.ts'
+import { BURST_TICKS, renderCardScript, renderDynamicWelcome } from './tui/animation.ts'
 import { DeepSeekChatClient, messageText } from './core/llm/index.ts'
 import type { ChatClient } from './core/llm/index.ts'
 import type { PresetRow } from './plugins/preset/types.ts'
@@ -132,7 +132,8 @@ async function main(): Promise<number> {
   ].filter(part => part.length > 0).join('，')
   const width = Math.max(20, process.stdout.columns ?? 80)
   const noColor = (process.env['NO_COLOR'] ?? '').length > 0
-  const emit = process.stdout.isTTY === true && !noColor ? paint : paintPlain
+  const isTTY = process.stdout.isTTY === true
+  const emit = isTTY && !noColor ? paint : paintPlain
   const info: WelcomeInfo = {
     preset: agent.config.preset ?? presets().defaultId,
     model: (mock ? 'MockChatClient' : `${agent.config.provider}/${agent.config.model}`)
@@ -140,18 +141,14 @@ async function main(): Promise<number> {
     tools: agent.registry.listTools().length,
     themeName: currentTheme(),
     cwd: ROOT,
-    hints: '输入问题开始对话；/preset 能力集合，/history 消息投影，/events 事件日志，exit 退出',
+    hints: '滚轮 / Shift-PgUp 回看历史；/preset 能力，/history 消息，/events 事件，exit 退出',
   }
-  // 只有真实终端且没禁用颜色时才动起来；管道/NO_COLOR 走原来的静态卡，字节不变。
-  const isAnimated = process.stdout.isTTY === true && !noColor
-  const animatedRows = isAnimated ? renderDynamicWelcome(width, info, 0, null) : null
-  if (animatedRows !== null) {
-    process.stdout.write(`${animatedRows.map(paint).join('\n')}\n`)
-  } else {
-    process.stdout.write(`${renderWelcome(width, info).map(emit).join('\n')}\n`)
-  }
+  const isAnimated = isTTY && !noColor
+  // 顶部卡片只在启动时写一次；问答从卡片下方起纯追加，终端回滚能保留历史。
+  const initialRows = isAnimated ? renderDynamicWelcome(width, info, 0, null) : renderWelcome(width, info)
+  process.stdout.write(`${initialRows.map(emit).join('\n')}\n\n`)
 
-  // 动画状态：TTY 下一直循环播放，发送只触发一次短 burst，播完继续跑。
+  // TTY 下循环原地重绘顶部卡片；管道/NO_COLOR 只打印一次静态卡片。
   let cliAnimTimer: ReturnType<typeof setInterval> | null = null
   let animTick = 0
   let burstTick: number | null = null
@@ -163,14 +160,11 @@ async function main(): Promise<number> {
   }
   process.on('exit', stopCliAnimation)
 
-  if (animatedRows !== null) {
-    // 场景从卡片第 1 行开始，提示符在卡片末尾下一行：两者相差 length - 1 行。
-    const offsetFromPrompt = Math.max(1, animatedRows.length - 1)
+  if (isAnimated) {
     cliAnimTimer = setInterval(() => {
       animTick += 1
-      // burst 到期只清状态，回到普通循环；不再定格。
       if (burstTick !== null && animTick - burstTick >= BURST_TICKS) burstTick = null
-      process.stdout.write(renderSceneRepaintScript(width, animTick, burstTick, offsetFromPrompt, paint))
+      process.stdout.write(renderCardScript(renderDynamicWelcome(width, info, animTick, burstTick), paint))
     }, 100)
     cliAnimTimer.unref()
   }
@@ -258,16 +252,8 @@ async function main(): Promise<number> {
     console.log('用法：/preset [list|show <id>|switch <id>]')
   }
 
-  // 动画路径先写好提示符并保存光标锚点；重绘脚本用 DECRC 回到这里，不会碰输入行。
-  let promptShown = false
-  if (animatedRows !== null) {
-    process.stdout.write('你 > \x1b7')
-    promptShown = true
-  }
-
   for (;;) {
-    if (!promptShown) process.stdout.write('你 > ')
-    promptShown = false
+    process.stdout.write('你 > ')
     const raw = await readLine()
     if (raw === null) break
     const input = raw.trim()
@@ -325,7 +311,7 @@ async function main(): Promise<number> {
     }
 
     // 用户真的发了一条消息（斜杠命令已在上面 continue）：触发一次反馈动画。
-    if (animatedRows !== null && cliAnimTimer !== null && burstTick === null) burstTick = animTick
+    if (cliAnimTimer !== null && burstTick === null) burstTick = animTick
     const client: ChatClient = realClient ?? createMockClient(input)
     const controller = new AbortController()
     activeTurn = controller

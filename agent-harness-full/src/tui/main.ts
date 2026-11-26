@@ -85,8 +85,8 @@ main()
     process.exitCode = code
   })
   .catch((error: unknown) => {
-    // 任何异常都先退出备用屏，否则用户的终端会停在花屏状态。
-    process.stdout.write('\x1b[?1049l\x1b[?25h')
+    // 分层模式不使用备用屏；只需恢复光标与样式。
+    process.stdout.write('\x1b[?25h\x1b[0m')
     console.error(error instanceof Error ? error.message : String(error))
     process.exitCode = 1
   })

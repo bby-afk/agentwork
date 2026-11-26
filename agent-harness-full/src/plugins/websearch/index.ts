@@ -195,7 +195,7 @@ export function createWebSearchTool(config: WebSearchConfig = {}): ToolDefinitio
   const fallback = Math.min(MAX_RESULTS, Math.max(1, Math.trunc(config.defaultCount ?? 5)))
   return {
     name: 'web-search',
-    description: '按关键词联网搜索，返回若干条结果的标题、链接和摘要。不知道具体网址、或需要最新信息时用这个；拿到链接后可再用 fetch_page 读正文。',
+    description: '按关键词联网搜索，返回若干条结果的标题、链接和摘要。查事实、剧集、更新时间等优先用这个；没命中就换关键词重试。拿到链接后用 fetch_page 读正文核对，不要只看摘要。',
     parameters: {
       type: 'object',
       properties: {
@@ -303,7 +303,7 @@ export function createFetchPageTool(config: FetchPageConfig = {}): ToolDefinitio
   const limit = config.outputLimit ?? DEFAULT_FETCH_LIMIT
   return {
     name: 'fetch_page',
-    description: '抓取一个 http(s) 网页并返回文本内容',
+    description: '抓取一个 http(s) 网页并返回正文。web-search 命中后用它读原文核对；一个来源失败就换另一个来源，不要停在本地数据上。',
     parameters: {
       type: 'object',
       properties: { url: { type: 'string', description: '完整网页地址' } },

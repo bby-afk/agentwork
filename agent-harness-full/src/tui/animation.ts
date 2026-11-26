@@ -240,23 +240,33 @@ export function renderDynamicWelcome(
 }
 
 /**
- * CLI 用来只重绘卡片内场景的转义脚本：DECRC 回到提示符锚点，上移 offset 行，
- * 逐行清行重画，再 DECRC 回锚点。不触碰 readline 正在编辑的输入行。
+ * 分层模式用来原地重绘顶部卡片的转义脚本：DECSC 保存当前游标，
+ * 绝对定位到第 1 行逐行清行重画，再 DECRC 回到当前游标。
+ * 不写任何换行，因此不会把卡片行重复写入终端回滚。
  */
-export function renderSceneRepaintScript(
-  width: number,
-  tick: number,
-  burstTick: number | null,
-  offsetFromPrompt: number,
+export function renderCardScript(
+  rows: readonly (readonly Segment[])[],
   emit: (segments: readonly Segment[]) => string,
 ): string {
-  const rows = renderScene(width, tick, burstTick)
-  let out = '\x1b8'
-  out += `\x1b[${Math.max(1, Math.floor(offsetFromPrompt))}A`
+  let out = '\x1b7\x1b[H'
   for (let i = 0; i < rows.length; i += 1) {
     out += `\r\x1b[2K${emit(rows[i] ?? [])}`
     if (i < rows.length - 1) out += '\x1b[1B'
   }
   out += '\x1b8'
+  return out
+}
+
+/** 原地重绘底部输入/状态行，并把光标放回 caretColumn；不写任何换行。 */
+export function renderLiveLineScript(
+  line: readonly Segment[],
+  caretColumn: number,
+  emit: (segments: readonly Segment[]) => string,
+): string {
+  let out = '\x1b7'
+  out += `\r\x1b[2K${emit(line)}\x1b8`
+  out += '\r'
+  const column = Math.max(0, Math.floor(caretColumn))
+  if (column > 0) out += `\x1b[${column}C`
   return out
 }

@@ -5,11 +5,8 @@ import { PassThrough, Writable } from 'node:stream'
 import { runTui } from '../src/tui/app.ts'
 import { createAppAgent, createMockClient, presets, restartAppAgent, switchAppPreset } from '../src/app/setup.ts'
 
-/** 每个 draw() 都以 term.home 开头，用它统计帧数。 */
-const countFrames = (output: string): number => output.split('\x1b[H').length - 1
-
 test(
-  'TUI 循环：空闲时持续重绘，发送后继续循环并切到紧凑卡片',
+  'TUI 分层模式：无备用屏，问答只追加一次，发送后仍可继续',
   { timeout: 10000 },
   async () => {
     const stdin = new PassThrough() as PassThrough & { isTTY: boolean; setRawMode: (v: boolean) => void }
@@ -34,19 +31,15 @@ test(
       agent: createAppAgent({ preset: 'minimal' }),
     })
 
-    // 100ms 动画 ticker 标脏、60ms 轮询循环重绘；空闲时也应持续出帧。
     await new Promise(resolve => setTimeout(resolve, 500))
-    const before = countFrames(output)
-    assert.ok(before >= 2, `空闲时应该持续重绘，实际只画了 ${before} 帧`)
-    assert.match(output, /运行信息/, '首屏应是完整卡片')
+    assert.equal(output.includes('\x1b[?1049'), false, '分层模式不应进入备用屏')
+    assert.match(output, /╭─/, '应打印欢迎卡边框')
+    assert.match(output, /运行信息/, '欢迎卡应包含运行信息')
+    assert.equal(output.split('agent-harness TUI').length - 1, 1, '启动提示只应追加一次')
 
-    // 发送一条消息（\r = 回车），burst 后必须回到普通循环。
     stdin.write('hi\r')
     await new Promise(resolve => setTimeout(resolve, 500))
-    const after = countFrames(output)
-    assert.ok(after > before, `发送后应继续循环，before=${before} after=${after}`)
-    assert.match(output, /CLEAR!/, '发送时应播放一次反馈动画')
-    assert.match(output, /\[o_o\]|\[-_-\]/, '发送后应切成带机器人表情的紧凑标题')
+    assert.equal(output.split('针对「hi」').length - 1, 1, '同一条回答不应被每帧重复写入')
 
     stdin.write('/quit\r')
     assert.equal(await done, 0)

@@ -10,7 +10,7 @@ import {
   burstProgress,
   renderDynamicWelcome,
   renderScene,
-  renderSceneRepaintScript,
+  renderCardScript,
   renderSceneTitle,
   sceneLevel,
 } from '../src/tui/animation.ts'
@@ -147,13 +147,13 @@ test('换主题不动动画布局，mono 不产生颜色码', () => {
   }
 })
 
-test('renderSceneRepaintScript：只重绘场景，回到提示符锚点', () => {
-  const script = renderSceneRepaintScript(40, 3, null, 15, paint)
-  assert.ok(script.startsWith('\x1b8'))
-  assert.ok(script.includes('\x1b[15A'))
-  assert.equal(script.split('\x1b[2K').length - 1, SCENE_ROWS)
+test('renderCardScript：保存当前游标、绝对定位重绘整卡、不写换行', () => {
+  const rows = renderWelcome(40, info, renderScene(36, 3))
+  const script = renderCardScript(rows, paint)
+  assert.ok(script.startsWith('\x1b7\x1b[H'))
+  assert.equal(script.split('\x1b[2K').length - 1, rows.length)
   assert.ok(script.endsWith('\x1b8'))
-  assert.equal(script.includes('\x1b7'), false)
+  assert.equal(script.includes('\r\n'), false)
 })
 
 test('renderSceneTitle：压缩模式只占一行且不越界', () => {

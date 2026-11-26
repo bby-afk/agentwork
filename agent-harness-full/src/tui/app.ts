@@ -26,14 +26,13 @@ import {
   type Segment,
 } from './ansi.ts'
 import { renderAnswerBox } from './answer-box.ts'
+import type { WelcomeInfo } from './welcome.ts'
 import {
   BURST_TICKS,
+  renderCardScript,
   renderDynamicWelcome,
-  renderScene,
-  renderSceneTitle,
-  sceneLevel,
+  renderLiveLineScript,
 } from './animation.ts'
-import { renderThinkingLine, type ThinkingSnapshot } from './thinking.ts'
 import { TranscriptProjector, toolElapsed, type TuiEntry } from './transcript.ts'
 
 /** TUI 用到的 preset 操作，由 setup 提供实现。 */
@@ -238,13 +237,6 @@ export function thinkingPanelRow(thinking: string, width: number): Segment[] {
   )
 }
 
-/** 状态栏整行上底色：每段样式前缀背景色，没指定前景的段用 statusFg。 */
-function statusBar(segments: readonly Segment[], width: number): Segment[] {
-  return padSegments(segments, width).map(part =>
-    seg(part.text, `${theme.status}${part.style.length === 0 ? theme.statusFg : part.style}`),
-  )
-}
-
 /** 跑一次全屏 TUI，直到退出。 */
 export async function runTui(config: TuiConfig): Promise<number> {
   const { stdin, stdout } = config
@@ -265,20 +257,14 @@ export async function runTui(config: TuiConfig): Promise<number> {
   const queue: string[] = []
   let busy = false
   let note = '就绪'
-  /** 当前轮次模型的思考增量；只用于临时面板，不写进会话事件。 */
-  let thinking = ''
-  let thinkingStartedAt = 0
-  let turnStartSeq = agent.session.seq
-  let frame = 0
-  let turnStartedAt = 0
-  let scroll = 0
   let dirty = true
   let exiting = false
   let controller: AbortController | null = null
-  /** 像素动画：独立 100ms tick，burst 由用户提交触发。 */
+  /** 已经追加到 stdout 的投影条目数；分层模式下问答只写一次。 */
+  let appendedCount = 0
+  /** 顶栏动画：独立 100ms tick，burst 由用户提交触发。 */
   let animTick = 0
   let burstAtTick: number | null = null
-  let firstSubmitDone = false
   let animTimer: ReturnType<typeof setInterval> | null = null
   const decoder = new TextDecoder()
 
@@ -287,103 +273,65 @@ export async function runTui(config: TuiConfig): Promise<number> {
     dirty = true
   }
 
+  /** 欢迎卡要展示的运行信息。 */
+  const makeStatusInfo = (): WelcomeInfo => ({
+    preset: agent.config.preset ?? config.presets.registry.defaultId,
+    model: `${agent.config.provider}/${agent.config.model}`,
+    tools: agent.registry.listTools().length,
+    themeName: currentTheme(),
+    hints: '↵ 提问 · 滚轮/Shift-PgUp 回看历史 · /help 命令 · Ctrl+C 退出',
+  })
+
+  /** 把新增的投影条目追加到 stdout 一次，交给终端回滚保存历史。 */
+  const appendNewEntries = (): void => {
+    const entries = projector.entries()
+    if (appendedCount >= entries.length) return
+    const fresh = entries.slice(appendedCount)
+    appendedCount = entries.length
+    const width = Math.max(20, stdout.columns || 80)
+    const lines = entryLines(fresh, width, Date.now())
+    if (lines.length === 0) return
+    // 先结束当前输入行，再写真正的终端换行；这些行会进入原生回滚。
+    stdout.write('\r\x1b[2K\r\n')
+    stdout.write(`${lines.join('\r\n')}\r\n`)
+    touch()
+  }
+
   /** 消费新增事件；事件日志才是屏幕内容的唯一来源。 */
   const pollEvents = (): void => {
     const events: readonly SessionEvent[] = agent.session.snapshotEvents(cursor)
     if (events.length === 0) return
     cursor = agent.session.seq
     projector.apply(events)
-    scroll = 0
+    appendNewEntries()
     touch()
   }
 
-  /** 组装并写出当前帧。 */
-  const draw = (): void => {
-    frame += 1
+  /** 顶部卡片：100ms ticker 推进，原地重绘整张卡片（只改当前屏幕，不写换行）。 */
+  const drawStatus = (): void => {
     const width = Math.max(20, stdout.columns || 80)
-    const height = Math.max(6, stdout.rows || 24)
-    // 动画卡片常驻屏幕上方，思考面板另占一行；两者都不进入会话投影。
-    const thinkingActive = thinking.length > 0
-    const info = {
-      preset: agent.config.preset ?? config.presets.registry.defaultId,
-      model: `${agent.config.provider}/${agent.config.model}`,
-      tools: agent.registry.listTools().length,
-      themeName: currentTheme(),
-      hints: '↵ 提问 · /help 命令 · Esc 取消 · Ctrl+C 退出',
-    }
-    const cardRows =
-      height < 12
-        ? [renderSceneTitle(width, animTick, sceneLevel(animTick))]
-        : height < 20 || firstSubmitDone
-          ? [
-              renderSceneTitle(width, animTick, sceneLevel(animTick)),
-              ...renderScene(Math.max(0, width - 4), animTick, burstAtTick),
-            ]
-          : renderDynamicWelcome(width, info, animTick, burstAtTick)
-    const welcomeRows = cardRows.map(line => paint(line))
-    const reserved = (thinkingActive ? 1 : 0) + welcomeRows.length + 1
-    const transcriptHeight = Math.max(1, height - 2 - reserved)
+    stdout.write(renderCardScript(renderDynamicWelcome(width, makeStatusInfo(), animTick, burstAtTick), paint))
+  }
 
-    const rows = entryLines(projector.entries(), width, Date.now())
-    // /reset 之后投影是空的，给一行说明，别让屏幕像挂了。
-    if (rows.length === 0) {
-      rows.push(paint(noticeRow('会话已重开，还没有内容：输入问题后回车开始，/help 看命令与按键。', width)))
-      rows.push('')
-    }
-    const maxStart = Math.max(0, rows.length - transcriptHeight)
-    // 先夹住滚动偏移，避免指示器报出比实际可滚行数更大的数字。
-    scroll = Math.min(scroll, maxStart)
-    const start = maxStart - scroll
-    const shown = rows.slice(start, start + transcriptHeight)
-
-    const prompt = clipSegments([seg('❯ ', theme.accent), seg(inputText())], width)
+  /** 底部输入行：原地重绘，不写换行，光标停在用户编辑位置。 */
+  const drawLive = (): void => {
+    const width = Math.max(20, stdout.columns || 80)
+    const spinner = busy ? `${SPINNER[animTick % SPINNER.length] ?? ''} ` : ''
+    const state = busy
+      ? `${spinner}运行中 · 待处理 ${queue.length}`
+      : `● ${note} · 待处理 ${queue.length}`
+    const line = clipSegments(
+      [seg('❯ ', theme.accent), seg(inputText(), theme.user), seg('   ', ''), seg(state, busy ? theme.thinking : theme.success)],
+      width,
+    )
     const caretColumn = Math.min(width - 1, 2 + textWidth(inputText().slice(0, caret)))
-
-    const left: Segment[] = [
-      seg('◆ ', theme.accent),
-      seg(`${agent.config.provider}/${agent.config.model}`, theme.statusFg),
-      seg(' · ', theme.meta),
-      seg(agent.config.preset ?? config.presets.registry.defaultId, theme.success),
-      seg(' · ', theme.meta),
-      seg(busy ? `${SPINNER[frame % SPINNER.length] ?? ''} ` : '', theme.thinking),
-      seg(busy ? `运行中 ${formatMs(Date.now() - turnStartedAt)}` : `● ${note}`, busy ? theme.thinking : theme.success),
-      seg(' · ', theme.meta),
-      seg(`待处理 ${queue.length}`, queue.length === 0 ? theme.meta : theme.thinking),
-      seg(' · ', theme.meta),
-      seg(`工具 ${agent.registry.listTools().length}`, theme.meta),
-      seg(' · ', theme.meta),
-      seg(`主题 ${currentTheme()}`, theme.meta),
-    ]
-    if (scroll > 0) left.push(seg(' · ', theme.meta), seg(`↑${scroll}`, theme.meta))
-
-    const hint: Segment[] = [seg('/help · Esc 取消 · Ctrl+C 退出', theme.meta)]
-    const gap = Math.max(1, width - segmentWidth(left) - segmentWidth(hint))
-    const bar = statusBar([...left, seg(' '.repeat(gap)), ...hint], width)
-
-    let out = term.home
-    for (const row of welcomeRows) out += `${row}\x1b[0K\r\n`
-    if (welcomeRows.length > 0) out += '\x1b[0K\r\n'
-    for (const row of shown) out += `${row}\x1b[0K\r\n`
-    if (thinkingActive) {
-      const snapshot: ThinkingSnapshot = {
-        text: thinking,
-        startedAt: thinkingStartedAt,
-        tools: agent.session.events().slice(turnStartSeq).filter(event => event.type === 'tool/call').length,
-        active: busy,
-      }
-      out += `${paint(renderThinkingLine(snapshot, frame, width))}\x1b[0K\r\n`
-    }
-    out += `${paint(prompt)}\x1b[0K\r\n`
-    out += `${paint(bar)}\x1b[0K`
-    out += term.eraseBelow
-    out += term.move(height - 1, caretColumn)
-    stdout.write(out)
+    stdout.write(renderLiveLineScript(line, caretColumn, paint))
     dirty = false
   }
 
   const pushNotice = (text: string): void => {
     projector.pushNotice(text)
-    scroll = 0
+    appendNewEntries()
     touch()
   }
 
@@ -392,24 +340,14 @@ export async function runTui(config: TuiConfig): Promise<number> {
     if (busy || exiting || queue.length === 0) return
     const input = queue.shift() ?? ''
     busy = true
-    // 直接提交与排队提交都经过这里：触发一次发送反馈，并把卡片切到紧凑模式。
+    // 直接提交与排队提交都经过这里：触发一次发送反馈。
     burstAtTick = animTick
-    firstSubmitDone = true
-    turnStartedAt = Date.now()
-    thinkingStartedAt = turnStartedAt
-    turnStartSeq = agent.session.seq
     controller = new AbortController()
     touch()
     try {
-      thinking = ''
       const result = await runTurn(agent, input, config.makeClient(input), {
         signal: controller.signal,
         parallelTools: true,
-        onReasoning: (text: string) => {
-          if (thinking.length === 0) thinkingStartedAt = Date.now()
-          thinking = `${thinking}${text}`.slice(-400)
-          touch()
-        },
       })
       note =
         result.status === 'completed'
@@ -513,7 +451,7 @@ export async function runTui(config: TuiConfig): Promise<number> {
           '/reset 重开会话       /quit 退出',
           '回车提问；运行中再按回车会把提问排进队列（状态栏"待处理"）。',
           'Esc 取消当前轮次（会话保留）；Ctrl+C 空闲时退出。',
-          '↑/↓、PgUp/PgDn 滚动历史；Ctrl+L 重绘。',
+          '滚轮 / Shift-PgUp 用终端原生回滚看历史；Ctrl+L 不再清屏。',
         ].join('\n'),
       )
       return
@@ -554,6 +492,7 @@ export async function runTui(config: TuiConfig): Promise<number> {
       agent = config.presets.restart(agent)
       cursor = agent.session.seq
       projector.clear()
+      appendedCount = 0
       queue.length = 0
       note = '就绪'
       pushNotice(`已重开会话 ${agent.id.slice(0, 8)}（preset=${agent.config.preset ?? '未绑定'}）`)
@@ -576,7 +515,8 @@ export async function runTui(config: TuiConfig): Promise<number> {
     stdin.off('data', onData)
     stdin.setEncoding('utf8')
     stdin.setRawMode(false)
-    stdout.write(term.showCursor + '\x1b[0m' + term.altOff)
+    // 分层模式不使用备用屏；留一个换行让 shell 提示符另起一行。
+    stdout.write(term.showCursor + '\x1b[0m\r\n')
     resolveExit(0)
   }
 
@@ -596,11 +536,8 @@ export async function runTui(config: TuiConfig): Promise<number> {
         if (inputText().length === 0) void leave()
         continue
       }
-      if (key.name === 'ctrl-l') {
-        stdout.write(term.clearDisplay)
-        touch()
-        continue
-      }
+      // 分层模式交给终端回滚，Ctrl+L 不再清屏。
+      if (key.name === 'ctrl-l') continue
       if (key.name === 'escape') {
         if (busy) {
           controller?.abort()
@@ -618,8 +555,7 @@ export async function runTui(config: TuiConfig): Promise<number> {
         caret = 0
         if (input.length === 0) continue
         if (input.startsWith('/')) {
-          projector.pushNotice(`❯ ${input}`)
-          scroll = 0
+          pushNotice(`❯ ${input}`)
           runCommand(input)
           continue
         }
@@ -666,26 +602,8 @@ export async function runTui(config: TuiConfig): Promise<number> {
         touch()
         continue
       }
-      if (key.name === 'up') {
-        scroll += 1
-        touch()
-        continue
-      }
-      if (key.name === 'down') {
-        scroll = Math.max(0, scroll - 1)
-        touch()
-        continue
-      }
-      if (key.name === 'pageup') {
-        scroll += Math.max(1, (stdout.rows || 24) - 4)
-        touch()
-        continue
-      }
-      if (key.name === 'pagedown') {
-        scroll = Math.max(0, scroll - Math.max(1, (stdout.rows || 24) - 4))
-        touch()
-        continue
-      }
+      // 回看历史交给终端原生回滚（滚轮 / Shift-PgUp），方向键不再做应用内滚动。
+      if (key.name === 'up' || key.name === 'down' || key.name === 'pageup' || key.name === 'pagedown') continue
       if (key.name === 'text') {
         for (const ch of key.chars) {
           const units = [...ch]
@@ -701,27 +619,29 @@ export async function runTui(config: TuiConfig): Promise<number> {
     touch()
   }
 
-  stdout.write(term.altOn + term.clearDisplay)
-  projector.pushNotice(
-    [`agent-harness TUI · 会话 ${agent.id.slice(0, 8)} · 目录 ${process.cwd()}`, '/help 查看按键与命令；输入问题后回车即可。'].join(
+  // 分层布局：顶部动画卡片只写一次，问答从卡片下方起纯追加，原生回滚可看历史。
+  const width = Math.max(20, stdout.columns || 80)
+  stdout.write(`${renderDynamicWelcome(width, makeStatusInfo(), 0, null).map(line => paint(line)).join('\r\n')}\r\n\r\n`)
+  pushNotice(
+    [`agent-harness TUI · 会话 ${agent.id.slice(0, 8)} · 目录 ${process.cwd()}`, '滚轮 / Shift-PgUp 回看历史；/help 查看命令。'].join(
       '\n',
     ),
   )
   timer = setInterval(() => {
     pollEvents()
-    if (dirty || busy) draw()
+    if (dirty || busy) drawLive()
   }, 60)
-  // 动画只推进相位并标脏，由 60ms 循环实际重绘，输入延迟不变。
+  // 顶栏动画独立推进；底部输入行由 60ms 循环重绘。
   animTimer = setInterval(() => {
     animTick += 1
     if (burstAtTick !== null && animTick - burstAtTick >= BURST_TICKS) burstAtTick = null
-    dirty = true
+    drawStatus()
   }, 100)
   process.on('SIGWINCH', onResize)
   stdin.setRawMode(true)
   stdin.resume()
   stdin.on('data', onData)
-  draw()
+  drawLive()
 
   return await exitPromise
 }
