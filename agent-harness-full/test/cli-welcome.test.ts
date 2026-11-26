@@ -17,13 +17,23 @@ function runChat(env: NodeJS.ProcessEnv): string {
   return result.stdout
 }
 
+/** 管道路径必须完全是静态卡：没有动画字形，也没有光标控制序列。 */
+function assertStaticCard(stdout: string): void {
+  assert.equal(stdout.includes('\x1b['), false)
+  assert.equal(stdout.includes('\x1b7'), false)
+  assert.equal(stdout.includes('\x1b8'), false)
+  assert.equal(stdout.includes('\x1b[2K'), false)
+  for (const glyph of ['✦', '★', '关卡']) assert.equal(stdout.includes(glyph), false)
+  assert.equal(stdout.split('╭─').length - 1, 1)
+}
+
 test('chat --mock 在管道下打印欢迎卡且没有任何 ANSI 转义', () => {
   const stdout = runChat({ ...process.env, NO_COLOR: '1' })
   assert.match(stdout, /agent-harness/)
   assert.match(stdout, /MockChatClient/)
   assert.match(stdout, /standard/)
   assert.match(stdout, /╭─/)
-  assert.equal(stdout.includes('\x1b['), false)
+  assertStaticCard(stdout)
 })
 
 test('chat --mock 未设 NO_COLOR 但输出是管道时，同样不产生 ANSI 转义', () => {
@@ -31,5 +41,5 @@ test('chat --mock 未设 NO_COLOR 但输出是管道时，同样不产生 ANSI �
   delete env['NO_COLOR']
   const stdout = runChat(env)
   assert.match(stdout, /agent-harness/)
-  assert.equal(stdout.includes('\x1b['), false)
+  assertStaticCard(stdout)
 })

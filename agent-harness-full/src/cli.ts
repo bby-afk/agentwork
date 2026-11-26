@@ -17,6 +17,7 @@ import type { Agent } from './core/agent/index.ts'
 import { runTurn } from './core/agent-loop/index.ts'
 import { currentTheme, paint, paintPlain } from './tui/ansi.ts'
 import { renderWelcome, type WelcomeInfo } from './tui/welcome.ts'
+import { BURST_TICKS, renderDynamicWelcome, renderSceneRepaintScript } from './tui/animation.ts'
 import { DeepSeekChatClient, messageText } from './core/llm/index.ts'
 import type { ChatClient } from './core/llm/index.ts'
 import type { PresetRow } from './plugins/preset/types.ts'
@@ -141,11 +142,46 @@ async function main(): Promise<number> {
     cwd: ROOT,
     hints: '输入问题开始对话；/preset 能力集合，/history 消息投影，/events 事件日志，exit 退出',
   }
-  process.stdout.write(`${renderWelcome(width, info).map(emit).join('\n')}\n`)
+  // 只有真实终端且没禁用颜色时才动起来；管道/NO_COLOR 走原来的静态卡，字节不变。
+  const isAnimated = process.stdout.isTTY === true && !noColor
+  const animatedRows = isAnimated ? renderDynamicWelcome(width, info, 0, null) : null
+  if (animatedRows !== null) {
+    process.stdout.write(`${animatedRows.map(paint).join('\n')}\n`)
+  } else {
+    process.stdout.write(`${renderWelcome(width, info).map(emit).join('\n')}\n`)
+  }
+
+  // 动画状态：TTY 下循环播放，首次发送播放 burst 后定格。
+  let cliAnimTimer: ReturnType<typeof setInterval> | null = null
+  let animTick = 0
+  let burstTick: number | null = null
+  const stopCliAnimation = (): void => {
+    if (cliAnimTimer !== null) {
+      clearInterval(cliAnimTimer)
+      cliAnimTimer = null
+    }
+  }
+  process.on('exit', stopCliAnimation)
+
+  if (animatedRows !== null) {
+    // 场景从卡片第 1 行开始，提示符在卡片末尾下一行：两者相差 length - 1 行。
+    const offsetFromPrompt = Math.max(1, animatedRows.length - 1)
+    cliAnimTimer = setInterval(() => {
+      animTick += 1
+      if (burstTick !== null && animTick - burstTick >= BURST_TICKS) {
+        burstTick = null
+        stopCliAnimation()
+        return
+      }
+      process.stdout.write(renderSceneRepaintScript(width, animTick, burstTick, offsetFromPrompt, paint))
+    }, 100)
+    cliAnimTimer.unref()
+  }
 
   // 一轮进行中时 Ctrl+C 只取消这一轮并保留会话，空闲时 Ctrl+C 退出。
   let activeTurn: AbortController | null = null
   const onInterrupt = (): void => {
+    stopCliAnimation()
     if (activeTurn === null) {
       rl.close()
       return
@@ -170,6 +206,7 @@ async function main(): Promise<number> {
     resolve(line)
   })
   rl.on('close', () => {
+    stopCliAnimation()
     inputClosed = true
     if (waiter !== null) {
       const resolve = waiter
@@ -224,13 +261,23 @@ async function main(): Promise<number> {
     console.log('用法：/preset [list|show <id>|switch <id>]')
   }
 
+  // 动画路径先写好提示符并保存光标锚点；重绘脚本用 DECRC 回到这里，不会碰输入行。
+  let promptShown = false
+  if (animatedRows !== null) {
+    process.stdout.write('你 > \x1b7')
+    promptShown = true
+  }
+
   for (;;) {
-    process.stdout.write('你 > ')
+    if (!promptShown) process.stdout.write('你 > ')
+    promptShown = false
     const raw = await readLine()
     if (raw === null) break
     const input = raw.trim()
     if (input === 'exit' || input === 'quit') break
     if (input.length === 0) continue
+    // 命令不触发 burst，但同样要停止重绘，避免后续输出被固定位置覆盖。
+    if (input.startsWith('/')) stopCliAnimation()
 
     if (input === '/history') {
       printHistory(agent)
@@ -283,6 +330,8 @@ async function main(): Promise<number> {
       continue
     }
 
+    // 用户真的发了一条消息（斜杠命令已在上面 continue）：触发一次反馈动画。
+    if (animatedRows !== null && cliAnimTimer !== null && burstTick === null) burstTick = animTick
     const client: ChatClient = realClient ?? createMockClient(input)
     const controller = new AbortController()
     activeTurn = controller
@@ -316,6 +365,8 @@ async function main(): Promise<number> {
         : {}),
     }).finally(() => {
       activeTurn = null
+      // burst 期间若 ticker 已自行停止，这里只是幂等兜底。
+      if (burstTick === null) stopCliAnimation()
     })
     if (reasoningStarted && !reasoningEnded) process.stderr.write('\n')
     if (streaming) process.stdout.write('\n')

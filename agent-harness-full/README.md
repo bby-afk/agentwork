@@ -48,7 +48,7 @@
 ```sh
 npm install                   # 只有 typescript 与 @types/node，运行时零依赖
 cp .env.example .env          # 填 DEEPSEEK_API_KEY；不填也能跑下面的 --mock
-npm run typecheck && npm test # 171 个用例，全部离线
+npm run typecheck && npm test # 180 个用例，全部离线
 npm run chat -- --mock        # 无 Key、无网络，跑通「请求→工具→回灌→回复」
 ```
 
@@ -89,9 +89,14 @@ npm run chat -- --model deepseek-reasoner --temperature 0.2 --max-tokens 4096
 `--model` / `--temperature`（0–2）/ `--max-tokens` 对 `chat` 与 `tui` 都有效，也可在 `.env` 里设
 `DEEPSEEK_MODEL`；命令行参数优先。采样参数会写进 `request/header`，所以恢复会话后仍用同一套配置。
 
-两个前端启动都会显示一张欢迎卡（ASCII 字标 + preset/模型/工具数/主题 + 按键提示），由
-`src/tui/welcome.ts` 共用渲染。CLI 只在真实终端着色，管道或 `NO_COLOR` 下打印同样的卡片但没有任何
-ANSI 转义；TUI 的欢迎卡只在首帧出现，之后自动让出屏幕。CLI 没有 `--theme`，用默认深色主题。
+两个前端启动都会显示一张欢迎卡，由 `src/tui/welcome.ts` 与 `src/tui/animation.ts` 共用渲染：卡片里
+有一个像素小人循环跳障碍闯关（`关卡 N` 每 2.4 秒进一关），用户发送消息时播放一段 `✦ CLEAR!` 反馈动画。
+动画是装饰性的，不与轮次或工具事件绑定。
+
+TUI 的卡片常驻上方：首屏是完整 16 行卡片，发送后切成紧凑模式给对话让出空间，终端太矮时压成一行标题。
+CLI 是行式终端，无法把卡片真正钉在顶部：真实终端里首屏循环播放，第一次发送播放反馈后定格，之后不再
+重绘，以免滚动的输出被覆盖。管道或 `NO_COLOR` 下仍打印最初的静态卡（保留 ASCII 字标），没有任何 ANSI
+转义或动画字形。CLI 没有 `--theme`，用默认深色主题。
 
 ### TUI 主题
 

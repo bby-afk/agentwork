@@ -26,7 +26,13 @@ import {
   type Segment,
 } from './ansi.ts'
 import { renderAnswerBox } from './answer-box.ts'
-import { renderWelcome } from './welcome.ts'
+import {
+  BURST_TICKS,
+  renderDynamicWelcome,
+  renderScene,
+  renderSceneTitle,
+  sceneLevel,
+} from './animation.ts'
 import { renderThinkingLine, type ThinkingSnapshot } from './thinking.ts'
 import { TranscriptProjector, toolElapsed, type TuiEntry } from './transcript.ts'
 
@@ -263,13 +269,17 @@ export async function runTui(config: TuiConfig): Promise<number> {
   let thinking = ''
   let thinkingStartedAt = 0
   let turnStartSeq = agent.session.seq
-  let showWelcome = true
   let frame = 0
   let turnStartedAt = 0
   let scroll = 0
   let dirty = true
   let exiting = false
   let controller: AbortController | null = null
+  /** 像素动画：独立 100ms tick，burst 由用户提交触发。 */
+  let animTick = 0
+  let burstAtTick: number | null = null
+  let firstSubmitDone = false
+  let animTimer: ReturnType<typeof setInterval> | null = null
   const decoder = new TextDecoder()
 
   const inputText = (): string => chars.join('')
@@ -292,18 +302,26 @@ export async function runTui(config: TuiConfig): Promise<number> {
     frame += 1
     const width = Math.max(20, stdout.columns || 80)
     const height = Math.max(6, stdout.rows || 24)
-    // 横幅与思考面板各占临时空间，都不进入会话投影。
+    // 动画卡片常驻屏幕上方，思考面板另占一行；两者都不进入会话投影。
     const thinkingActive = thinking.length > 0
-    const welcomeRows = showWelcome
-      ? renderWelcome(width, {
-          preset: agent.config.preset ?? config.presets.registry.defaultId,
-          model: `${agent.config.provider}/${agent.config.model}`,
-          tools: agent.registry.listTools().length,
-          themeName: currentTheme(),
-          hints: '↵ 提问 · /help 命令 · Esc 取消 · Ctrl+C 退出',
-        }).map(line => paint(line))
-      : []
-    const reserved = (thinkingActive ? 1 : 0) + (welcomeRows.length > 0 ? welcomeRows.length + 1 : 0)
+    const info = {
+      preset: agent.config.preset ?? config.presets.registry.defaultId,
+      model: `${agent.config.provider}/${agent.config.model}`,
+      tools: agent.registry.listTools().length,
+      themeName: currentTheme(),
+      hints: '↵ 提问 · /help 命令 · Esc 取消 · Ctrl+C 退出',
+    }
+    const cardRows =
+      height < 12
+        ? [renderSceneTitle(width, animTick, sceneLevel(animTick))]
+        : height < 20 || firstSubmitDone
+          ? [
+              renderSceneTitle(width, animTick, sceneLevel(animTick)),
+              ...renderScene(Math.max(0, width - 4), animTick, burstAtTick),
+            ]
+          : renderDynamicWelcome(width, info, animTick, burstAtTick)
+    const welcomeRows = cardRows.map(line => paint(line))
+    const reserved = (thinkingActive ? 1 : 0) + welcomeRows.length + 1
     const transcriptHeight = Math.max(1, height - 2 - reserved)
 
     const rows = entryLines(projector.entries(), width, Date.now())
@@ -360,7 +378,6 @@ export async function runTui(config: TuiConfig): Promise<number> {
     out += term.eraseBelow
     out += term.move(height - 1, caretColumn)
     stdout.write(out)
-    showWelcome = false
     dirty = false
   }
 
@@ -375,6 +392,9 @@ export async function runTui(config: TuiConfig): Promise<number> {
     if (busy || exiting || queue.length === 0) return
     const input = queue.shift() ?? ''
     busy = true
+    // 直接提交与排队提交都经过这里：触发一次发送反馈，并把卡片切到紧凑模式。
+    burstAtTick = animTick
+    firstSubmitDone = true
     turnStartedAt = Date.now()
     thinkingStartedAt = turnStartedAt
     turnStartSeq = agent.session.seq
@@ -551,6 +571,7 @@ export async function runTui(config: TuiConfig): Promise<number> {
     exiting = true
     controller?.abort()
     if (timer !== null) clearInterval(timer)
+    if (animTimer !== null) clearInterval(animTimer)
     process.off('SIGWINCH', onResize)
     stdin.off('data', onData)
     stdin.setEncoding('utf8')
@@ -690,6 +711,12 @@ export async function runTui(config: TuiConfig): Promise<number> {
     pollEvents()
     if (dirty || busy) draw()
   }, 60)
+  // 动画只推进相位并标脏，由 60ms 循环实际重绘，输入延迟不变。
+  animTimer = setInterval(() => {
+    animTick += 1
+    if (burstAtTick !== null && animTick - burstAtTick >= BURST_TICKS) burstAtTick = null
+    dirty = true
+  }, 100)
   process.on('SIGWINCH', onResize)
   stdin.setRawMode(true)
   stdin.resume()

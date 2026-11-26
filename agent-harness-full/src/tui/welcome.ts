@@ -37,8 +37,8 @@ export function renderLogo(width: number): string[] {
   return [...WELCOME_LOGO]
 }
 
-/** 生成欢迎卡的所有样式行；每行宽度都不超过 width。 */
-export function renderWelcome(width: number, info: WelcomeInfo): Segment[][] {
+/** 生成欢迎卡的所有样式行；每行宽度都不超过 width。传入 scene 时替换字标行，行数不变。 */
+export function renderWelcome(width: number, info: WelcomeInfo, scene?: readonly Segment[][]): Segment[][] {
   const contentWidth = Math.max(0, width - 4)
   const labelWidth = 8
 
@@ -62,9 +62,13 @@ export function renderWelcome(width: number, info: WelcomeInfo): Segment[][] {
 
   const out: Segment[][] = [frame('╭', '╮')]
 
-  for (const line of renderLogo(width)) {
-    const left = Math.max(0, Math.floor((contentWidth - textWidth(line)) / 2))
-    out.push(row([seg(' '.repeat(left), ''), seg(line, theme.accent)]))
+  if (scene === undefined) {
+    for (const line of renderLogo(width)) {
+      const left = Math.max(0, Math.floor((contentWidth - textWidth(line)) / 2))
+      out.push(row([seg(' '.repeat(left), ''), seg(line, theme.accent)]))
+    }
+  } else {
+    for (const line of scene) out.push(row(line))
   }
 
   out.push(row([seg('agent-harness · 事件溯源 agent · 日志是唯一事实源', theme.meta)]))
