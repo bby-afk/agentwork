@@ -12,6 +12,7 @@ import type {
   LlmCallConfig,
   LlmFailure,
   SystemMessage,
+  TokenUsage,
   ToolCallId,
   ToolResultMessage,
   ToolSchema,
@@ -113,8 +114,16 @@ export interface SessionEventMap {
   }
   /** 一条用户消息。 */
   'user/message': UserMessage
-  /** 模型输出：文本与工具调用。 */
-  'assistant/message': { turn: number; step: number; message: AssistantMessage }
+  /**
+   * 模型输出：文本与工具调用。
+   * `usage` 是本次响应实际消耗的 token；缺失表示客户端没有上报。
+   */
+  'assistant/message': {
+    turn: number
+    step: number
+    message: AssistantMessage
+    usage?: TokenUsage
+  }
   /** 模型请求一次工具调用；`arguments` 保留模型产出的原始字符串。 */
   'tool/call': {
     turn: number

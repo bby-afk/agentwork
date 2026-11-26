@@ -161,7 +161,10 @@ test('parseKeys：控制键、转义序列与普通文本各自成键', () => {
   assert.deepEqual(parseKeys('\x1b'), [{ name: 'escape' }])
   assert.deepEqual(parseKeys('\x1b[A'), [{ name: 'up' }])
   assert.deepEqual(parseKeys('\x1b[5~'), [{ name: 'pageup' }])
-  assert.deepEqual(parseKeys('\x1bOA'), [{ name: 'home' }])
+  assert.deepEqual(parseKeys('\x1bOA'), [{ name: 'up' }])
+  assert.deepEqual(parseKeys('\x1bOB'), [{ name: 'down' }])
+  assert.deepEqual(parseKeys('\x1bOC'), [{ name: 'right' }])
+  assert.deepEqual(parseKeys('\x1bOD'), [{ name: 'left' }])
   assert.deepEqual(parseKeys('\x1b[999X'), [{ name: 'ignore' }])
   assert.deepEqual(parseKeys('中a'), [{ name: 'text', chars: '中a' }])
   assert.deepEqual(parseKeys('a\rb\x1b[C'), [
@@ -245,13 +248,17 @@ test('paintPlain：完全不产生 SGR 转义', () => {
   assert.equal(paintPlain(renderWelcome(50, welcomeInfo)[0] ?? []).includes('\x1b['), false)
 })
 
-test('renderAnswerBox：回答被装进带标题的边框，保留 markdown 样式宽度', () => {
-  const rows = renderAnswerBox('你好 **世界**\n- 第一项', 40)
+test('renderAnswerBox：回答用强调行分界，不再套外框，保留 markdown 与页脚', () => {
+  const rows = renderAnswerBox('你好 **世界**\n- 第一项', 40, 'agent', '500 ms · ↑10 ↓3 tok')
   const raw = rows.map(row => row.map(part => part.text).join(''))
-  assert.ok(raw[0]?.startsWith('╭─ agent'))
-  assert.ok(raw.at(-1)?.startsWith('╰'))
+  assert.ok(raw[0]?.startsWith('── agent'))
+  assert.ok(raw.at(-1)?.startsWith('── 500 ms · ↑10 ↓3 tok'))
   assert.ok(raw.some(line => line.includes('你好 世界')))
   for (const row of rows) assert.ok(segmentWidth(row) <= 40)
+  assert.ok(!/[╭╮╰│]/.test(raw[0] ?? ''), '回答头部不应再有外框')
+  // 代码块自己的框仍由 markdown 画，属于内容层次，不能一起去掉。
+  const fenced = renderAnswerBox('```json\n{}\n```', 40).map(row => row.map(part => part.text).join(''))
+  assert.ok(fenced.some(line => line.includes('╭─ json')))
 })
 
 test('renderThinkingLine：旋转帧、字数与耗时，超宽裁剪', () => {
@@ -521,4 +528,50 @@ test('entryLines：命令输出走提示块，失败的工具摘要整行标红'
   assert.ok(rows.some(row => row.includes('▎') && row.includes('第二行')), rows.join('\n'))
   const failed = rows.find(row => row.includes('ENOTFOUND')) ?? ''
   assert.ok(failed.includes('↳') && failed.includes(theme.error), failed)
+})
+
+test('TranscriptProjector：追加式工具活动只报告当前工具，完成后追加单行摘要', () => {
+  const projector = new TranscriptProjector({ showToolActivity: true })
+  projector.apply([
+    fakeEvent('turn/start', 0, 1000, { turn: 1 }),
+    fakeEvent('user/message', 1, 1001, { id: 'u', role: 'user', content: [{ type: 'text', text: '查一下' }] }),
+    fakeEvent('tool/call', 2, 1150, {
+      turn: 1, step: 1, callId: 'c1', name: 'web-search', arguments: '{"query":"热门短剧"}',
+    }),
+  ])
+  assert.equal(projector.currentTool(), 'web-search')
+  assert.equal(projector.entries().length, 1, '工具执行中不应写入任何条目')
+
+  projector.apply([
+    fakeEvent('tool/result', 3, 1538, {
+      turn: 1, step: 1,
+      message: { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: '一堆结果正文' }] },
+    }),
+  ])
+  assert.equal(projector.currentTool(), null)
+  const entries = projector.entries()
+  assert.equal(entries.length, 2)
+  assert.equal(entries[1]?.kind, 'tool')
+  const rows = entryLines(entries, 60, 2000)
+  assert.ok(rows.some(row => row.includes('web-search') && row.includes('388 ms') && row.includes('▶')), rows.join('\n'))
+  assert.equal(rows.some(row => row.includes('热门短剧') || row.includes('一堆结果正文')), false, '摘要不应含参数或结果正文')
+})
+
+test('TranscriptProjector：回答记录耗时与 token，元信息来自事件', () => {
+  const projector = new TranscriptProjector()
+  projector.apply([
+    fakeEvent('turn/start', 0, 1000, { turn: 1 }),
+    fakeEvent('assistant/message', 1, 1500, {
+      turn: 1, step: 1,
+      message: { id: 'a', role: 'assistant', content: [{ type: 'text', text: '回答正文' }] },
+      usage: { inputTokens: 10, outputTokens: 3 },
+    }),
+  ])
+  const entry = projector.entries()[0]
+  assert.equal(entry?.kind, 'answer')
+  if (entry?.kind !== 'answer') return
+  assert.equal(entry.elapsedMs, 500)
+  assert.deepEqual(entry.usage, { inputTokens: 10, outputTokens: 3 })
+  const rows = entryLines([entry], 60, 2000)
+  assert.ok(rows.some(row => row.includes('500 ms') && row.includes('↑10 ↓3 tok')), rows.join('\n'))
 })

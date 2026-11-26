@@ -120,3 +120,27 @@ test('runTurn 把 onReasoning 透传给底层客户端', async () => {
   assert.equal(result.status, 'completed')
   assert.deepEqual(received, ['模型在思考'])
 })
+
+test('runTurn：把响应的 token 用量写进 assistant/message 事件，不新增事件类型', async () => {
+  const agent = new Agent({
+    systemPrompt: '测试用量落事件',
+    config: { provider: 'deepseek', model: 'deepseek-chat' },
+    registry: new ToolRegistry(),
+    policy: { allow: ['none'] },
+  })
+  const usage = { inputTokens: 12, outputTokens: 5 }
+  const client: ChatClient = {
+    async chat() {
+      return {
+        message: { id: newMessageId('assistant'), role: 'assistant', content: [textBlock('答案')] },
+        finishReason: 'stop',
+        usage,
+      }
+    },
+  }
+  await runTurn(agent, '问题', client)
+  const assistant = agent.session.events().find(event => event.type === 'assistant/message')
+  assert.ok(assistant !== undefined)
+  assert.equal(assistant.type, 'assistant/message')
+  if (assistant.type === 'assistant/message') assert.deepEqual(assistant.data.usage, usage)
+})

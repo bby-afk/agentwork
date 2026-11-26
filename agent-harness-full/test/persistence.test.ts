@@ -38,7 +38,8 @@ test('saveSession / listSessions / loadSession：快照往返后事件与消息�
       content: [textBlock('问题')],
       source: { kind: 'user' },
     }, { surfaceOp: 'append' })
-    agent.session.append('assistant/message', { turn: 1, step: 1, message: assistant([textBlock('第一版回答')]) }, { surfaceOp: 'append' })
+    const usage = { inputTokens: 9, outputTokens: 4 }
+    agent.session.append('assistant/message', { turn: 1, step: 1, message: assistant([textBlock('第一版回答')]), usage }, { surfaceOp: 'append' })
 
     const before = agent.session.events().map(event => event.type)
     const file = saveSession(agent.session, 'alpha', root)
@@ -49,6 +50,10 @@ test('saveSession / listSessions / loadSession：快照往返后事件与消息�
     assert.deepEqual(loaded.events().map(event => event.type), before)
     assert.equal(loaded.events().length, agent.session.events().length)
     assert.ok(loaded.deriveMessages().some(message => JSON.stringify(message).includes('第一版回答')))
+    const restored = loaded.events().find(event => event.type === 'assistant/message')
+    assert.ok(restored !== undefined)
+    assert.equal(restored.type, 'assistant/message')
+    if (restored.type === 'assistant/message') assert.deepEqual(restored.data.usage, usage)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

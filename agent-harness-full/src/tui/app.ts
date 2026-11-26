@@ -30,10 +30,11 @@ import type { WelcomeInfo } from './welcome.ts'
 import {
   BURST_TICKS,
   renderCardScript,
-  renderDynamicWelcome,
+  renderCompactWelcome,
   renderLiveLineScript,
 } from './animation.ts'
 import { TranscriptProjector, toolElapsed, type TuiEntry } from './transcript.ts'
+import { renderThinkingLine } from './thinking.ts'
 
 /** TUI 用到的 preset 操作，由 setup 提供实现。 */
 export interface TuiPresets {
@@ -113,7 +114,8 @@ export function parseKeys(data: string): Key[] {
       }
       const ss3 = /^O([A-D])/.exec(rest)
       if (ss3 !== null) {
-        const map: Record<string, Exclude<Key['name'], 'text'>> = { A: 'home', B: 'up', C: 'end', D: 'down' }
+        // 应用光标模式下方向键走 SS3：OA/B/C/D = 上/下/右/左。
+        const map: Record<string, Exclude<Key['name'], 'text'>> = { A: 'up', B: 'down', C: 'right', D: 'left' }
         keys.push({ name: map[ss3[1] ?? ''] ?? 'ignore' })
         index += 3
         continue
@@ -199,6 +201,14 @@ function summaryRow(entry: Extract<TuiEntry, { kind: 'tool' }>, width: number): 
   return clipSegments([seg('  ↳ ', theme.meta), seg(entry.summary, style)], width)
 }
 
+/** 回答页脚：耗时与 token，全部来自事件投影，不另记一份账。 */
+function answerMeta(entry: Extract<TuiEntry, { kind: 'answer' }>): string {
+  const parts: string[] = []
+  if (entry.elapsedMs !== undefined) parts.push(formatMs(entry.elapsedMs))
+  if (entry.usage !== undefined) parts.push(`↑${entry.usage.inputTokens} ↓${entry.usage.outputTokens} tok`)
+  return parts.join(' · ')
+}
+
 /** 提示块的一行：左侧一条竖线，把命令输出和对话分开。 */
 function noticeRow(text: string, width: number): Segment[] {
   return clipSegments([seg('▎ ', theme.meta), seg(text, theme.quote)], width)
@@ -219,7 +229,7 @@ export function entryLines(entries: readonly TuiEntry[], width: number, now: num
       continue
     }
     if (entry.kind === 'answer') {
-      for (const line of renderAnswerBox(entry.text, width)) rows.push(paint(line))
+      for (const line of renderAnswerBox(entry.text, width, 'agent', answerMeta(entry))) rows.push(paint(line))
       rows.push('')
       continue
     }
@@ -248,7 +258,8 @@ export async function runTui(config: TuiConfig): Promise<number> {
   })
   let timer: ReturnType<typeof setInterval> | null = null
 
-  const projector = new TranscriptProjector()
+  // 追加式布局：工具执行中只在底部行显示，完成后追加一行摘要，绝不改写已写出的行。
+  const projector = new TranscriptProjector({ showToolActivity: true })
   let agent = config.agent
   let cursor = agent.session.seq
 
@@ -266,11 +277,46 @@ export async function runTui(config: TuiConfig): Promise<number> {
   let animTick = 0
   let burstAtTick: number | null = null
   let animTimer: ReturnType<typeof setInterval> | null = null
+  /** 输入历史：↑/↓ 翻阅，命令也记录，上限 100 条。 */
+  const history: string[] = []
+  const HISTORY_LIMIT = 100
+  let historyIndex = -1
+  let draft = ''
+  /** 本轮思考流：只显示在底部行，不进会话事件。 */
+  let thinkingText = ''
+  let thinkingStartedAt = 0
   const decoder = new TextDecoder()
 
   const inputText = (): string => chars.join('')
+  const setInput = (value: string): void => {
+    chars.length = 0
+    chars.push(...[...value])
+    caret = chars.length
+    touch()
+  }
   const touch = (): void => {
     dirty = true
+  }
+
+  /** 清空输入、记录历史并分派一行提交。 */
+  const submit = (raw: string, record: boolean): void => {
+    const input = raw.trim()
+    chars.length = 0
+    caret = 0
+    historyIndex = -1
+    draft = ''
+    if (input.length === 0) return
+    if (record) {
+      if (history[history.length - 1] !== input) history.push(input)
+      if (history.length > HISTORY_LIMIT) history.shift()
+    }
+    if (input.startsWith('/')) {
+      pushNotice(`❯ ${input}`)
+      runCommand(input)
+      return
+    }
+    queue.push(input)
+    void pump()
   }
 
   /** 欢迎卡要展示的运行信息。 */
@@ -279,7 +325,7 @@ export async function runTui(config: TuiConfig): Promise<number> {
     model: `${agent.config.provider}/${agent.config.model}`,
     tools: agent.registry.listTools().length,
     themeName: currentTheme(),
-    hints: '↵ 提问 · 滚轮/Shift-PgUp 回看历史 · /help 命令 · Ctrl+C 退出',
+    hints: '↵ 提问 · ↑↓ 历史 · 滚轮/Shift-PgUp 回看 · /help 命令 · Ctrl+C 退出',
   })
 
   /** 把新增的投影条目追加到 stdout 一次，交给终端回滚保存历史。 */
@@ -310,20 +356,30 @@ export async function runTui(config: TuiConfig): Promise<number> {
   /** 顶部卡片：100ms ticker 推进，原地重绘整张卡片（只改当前屏幕，不写换行）。 */
   const drawStatus = (): void => {
     const width = Math.max(20, stdout.columns || 80)
-    stdout.write(renderCardScript(renderDynamicWelcome(width, makeStatusInfo(), animTick, burstAtTick), paint))
+    stdout.write(renderCardScript(renderCompactWelcome(width, makeStatusInfo(), animTick, burstAtTick), paint))
   }
 
-  /** 底部输入行：原地重绘，不写换行，光标停在用户编辑位置。 */
+  /** 底部输入行：原地重绘，不写换行；工具实时状态与思考流也只出现在这里。 */
   const drawLive = (): void => {
     const width = Math.max(20, stdout.columns || 80)
+    const prefix: Segment[] = [seg('❯ ', theme.accent), seg(inputText(), theme.user), seg('   ', '')]
     const spinner = busy ? `${SPINNER[animTick % SPINNER.length] ?? ''} ` : ''
-    const state = busy
-      ? `${spinner}运行中 · 待处理 ${queue.length}`
-      : `● ${note} · 待处理 ${queue.length}`
-    const line = clipSegments(
-      [seg('❯ ', theme.accent), seg(inputText(), theme.user), seg('   ', ''), seg(state, busy ? theme.thinking : theme.success)],
-      width,
-    )
+    const tool = projector.currentTool()
+    let stateParts: Segment[]
+    if (busy && thinkingText.length > 0) {
+      // 思考只走回调、不写事件，所以放在原地重绘的状态段，不进追加历史。
+      stateParts = renderThinkingLine(
+        { text: thinkingText, startedAt: thinkingStartedAt, tools: 0, active: true },
+        animTick,
+        Math.max(8, width - segmentWidth(prefix)),
+      )
+    } else {
+      const state = busy
+        ? `${spinner}${tool === null ? '' : `调用中 ${tool} · `}运行中 · 待处理 ${queue.length}`
+        : `● ${note} · 待处理 ${queue.length}`
+      stateParts = [seg(state, busy ? theme.thinking : theme.success)]
+    }
+    const line = clipSegments([...prefix, ...stateParts], width)
     const caretColumn = Math.min(width - 1, 2 + textWidth(inputText().slice(0, caret)))
     stdout.write(renderLiveLineScript(line, caretColumn, paint))
     dirty = false
@@ -340,6 +396,8 @@ export async function runTui(config: TuiConfig): Promise<number> {
     if (busy || exiting || queue.length === 0) return
     const input = queue.shift() ?? ''
     busy = true
+    thinkingText = ''
+    thinkingStartedAt = 0
     // 直接提交与排队提交都经过这里：触发一次发送反馈。
     burstAtTick = animTick
     controller = new AbortController()
@@ -348,6 +406,13 @@ export async function runTui(config: TuiConfig): Promise<number> {
       const result = await runTurn(agent, input, config.makeClient(input), {
         signal: controller.signal,
         parallelTools: true,
+        // onDelta 开启流式以便增量拿到 onReasoning；正文仍走 assistant/message 追加，这里丢弃。
+        onDelta: () => {},
+        onReasoning: text => {
+          if (thinkingStartedAt === 0) thinkingStartedAt = Date.now()
+          thinkingText = `${thinkingText}${text}`.slice(-400)
+          touch()
+        },
       })
       note =
         result.status === 'completed'
@@ -362,6 +427,8 @@ export async function runTui(config: TuiConfig): Promise<number> {
     } finally {
       busy = false
       controller = null
+      thinkingText = ''
+      thinkingStartedAt = 0
       pollEvents()
       void pump()
     }
@@ -545,40 +612,34 @@ export async function runTui(config: TuiConfig): Promise<number> {
         } else if (inputText().length > 0) {
           chars.length = 0
           caret = 0
+          historyIndex = -1
           touch()
         }
         continue
       }
       if (key.name === 'enter') {
-        const input = inputText().trim()
-        chars.length = 0
-        caret = 0
-        if (input.length === 0) continue
-        if (input.startsWith('/')) {
-          pushNotice(`❯ ${input}`)
-          runCommand(input)
-          continue
-        }
-        queue.push(input)
-        void pump()
+        submit(inputText(), true)
         continue
       }
       if (key.name === 'backspace') {
         if (caret > 0) {
           chars.splice(caret - 1, 1)
           caret -= 1
+          historyIndex = -1
           touch()
         }
         continue
       }
       if (key.name === 'delete') {
         chars.splice(caret, 1)
+        historyIndex = -1
         touch()
         continue
       }
       if (key.name === 'ctrl-u') {
         chars.length = 0
         caret = 0
+        historyIndex = -1
         touch()
         continue
       }
@@ -602,14 +663,33 @@ export async function runTui(config: TuiConfig): Promise<number> {
         touch()
         continue
       }
-      // 回看历史交给终端原生回滚（滚轮 / Shift-PgUp），方向键不再做应用内滚动。
-      if (key.name === 'up' || key.name === 'down' || key.name === 'pageup' || key.name === 'pagedown') continue
+      if (key.name === 'up') {
+        if (history.length === 0) continue
+        if (historyIndex === -1) draft = inputText()
+        historyIndex = historyIndex === -1 ? history.length - 1 : Math.max(0, historyIndex - 1)
+        setInput(history[historyIndex] ?? '')
+        continue
+      }
+      if (key.name === 'down') {
+        if (historyIndex === -1) continue
+        if (historyIndex < history.length - 1) {
+          historyIndex += 1
+          setInput(history[historyIndex] ?? '')
+        } else {
+          historyIndex = -1
+          setInput(draft)
+        }
+        continue
+      }
+      // 回滚页交给终端原生回滚（滚轮 / Shift-PgUp）。
+      if (key.name === 'pageup' || key.name === 'pagedown') continue
       if (key.name === 'text') {
         for (const ch of key.chars) {
           const units = [...ch]
           chars.splice(caret, 0, ...units)
           caret += units.length
         }
+        historyIndex = -1
         touch()
       }
     }
@@ -623,7 +703,7 @@ export async function runTui(config: TuiConfig): Promise<number> {
   const width = Math.max(20, stdout.columns || 80)
   // 首帧与后续重绘都锚定第 1 行，避免启动日志后的首帧留下错位残片。
   stdout.write('\x1b[H')
-  stdout.write(`${renderDynamicWelcome(width, makeStatusInfo(), 0, null).map(line => paint(line)).join('\r\n')}\r\n\r\n`)
+  stdout.write(`${renderCompactWelcome(width, makeStatusInfo(), 0, null).map(line => paint(line)).join('\r\n')}\r\n\r\n`)
   pushNotice(
     [`agent-harness TUI · 会话 ${agent.id.slice(0, 8)} · 目录 ${process.cwd()}`, '滚轮 / Shift-PgUp 回看历史；/help 查看命令。'].join(
       '\n',

@@ -240,6 +240,133 @@ export function renderDynamicWelcome(
 }
 
 /**
+ * 紧凑卡用的 3 行机器人。完整的 9×5 精灵在跳/蹲时纵向跨 5 行，
+ * 裁进 3 行会切掉头或腿；这里用三种 2~3 行姿态：
+ * 跑动 3 行，跳起时只留头脸（身体抬离地面行，障碍从脚下穿过），
+ * 下蹲时整体压低一行（空出顶行让横梁穿过）。是否跳/蹲由障碍距离决定，
+ * 和主场景同一套判定，不做固定相位轮转。
+ */
+const COMPACT_RUN_A: readonly string[] = [' ▀▄▄███▄ ', '▄██o o██▀', ' ▀█████▀ ']
+const COMPACT_RUN_B: readonly string[] = [' ▀▄▄███▄ ', '▀██o o██▄', ' ███████ ']
+/** 跳起：只画头和脸，底行空出来给地面障碍通过。 */
+const COMPACT_JUMP: readonly string[] = [' ▀▄▄███▄ ', '▄██o o██▄']
+/** 下蹲：整体下移一行，顶行空出来给高处横梁通过。 */
+const COMPACT_CROUCH: readonly string[] = ['▄██o o██▀', ' ▀█████▀ ']
+
+/** 紧凑卡里场景占 3 行。 */
+const COMPACT_SCENE_ROWS = 3
+/** 机器人在场景左侧的固定列。 */
+const COMPACT_HERO_X = 1
+
+/** 3 行迷你场景：机器人遇地面障碍起跳、遇横梁下蹲，判定与主场景一致。 */
+function renderCompactScene(width: number, tick: number, bursting: boolean): Segment[][] {
+  const w = Math.max(1, Math.floor(width))
+  const grid: Cell[][] = Array.from({ length: COMPACT_SCENE_ROWS }, () =>
+    Array.from({ length: w }, () => ({ text: ' ', style: '', width: 1 })),
+  )
+  const heroX = Math.min(COMPACT_HERO_X, Math.max(0, w - 10))
+
+  // 先算高处横梁：逼近则下蹲，并把它附近冲突区里的地面障碍藏掉。
+  const overheads: number[] = []
+  for (let i = 0; i < 2; i += 1) overheads.push(overheadX(tick, i, w))
+  const crouching = overheads.some(x => {
+    const distance = x - heroX
+    return distance >= -1 && distance <= 6
+  })
+  const overheadNear = overheads.some(x => {
+    const distance = x - heroX
+    return distance >= -4 && distance <= 12
+  })
+  for (let i = 0; i < overheads.length; i += 1) {
+    const x = overheads[i] ?? 0
+    const shape = OVERHEAD_SHAPES[i % OVERHEAD_SHAPES.length] ?? '▀▀▀▀'
+    if (x < 0 || x + shape.length > w) continue
+    for (let c = 0; c < shape.length; c += 1) put(grid, w, 0, x + c, shape[c] ?? '', theme.toolRun)
+  }
+
+  // 地面障碍落在最下行；横梁逼近时冲突区内不画，避免跳/蹲两套障碍同帧出现。
+  const obstacles: number[] = []
+  for (let i = 0; i < 2; i += 1) {
+    const x = obstacleX(tick, i, w)
+    obstacles.push(x)
+    const distance = x - heroX
+    if (overheadNear && distance >= -4 && distance <= 12) continue
+    const shape = OBSTACLE_SHAPES[i % OBSTACLE_SHAPES.length] ?? '▄▄'
+    const style = theme[OBSTACLE_STYLES[i % OBSTACLE_STYLES.length] ?? 'toolRun']
+    if (x < 0 || x + shape.length > w) continue
+    for (let c = 0; c < shape.length; c += 1) put(grid, w, COMPACT_SCENE_ROWS - 1, x + c, shape[c] ?? '', style)
+  }
+
+  // 地面障碍逼近才起跳：距离 6→0→-1 对应起跳、越过与落地；横梁逼近则保持下蹲。
+  let nearest: number | null = null
+  for (const x of obstacles) {
+    const distance = x - heroX
+    if (distance >= -1 && distance <= 6 && (nearest === null || distance < nearest)) nearest = distance
+  }
+  const pose = bursting
+    ? 'jump'
+    : crouching
+      ? 'crouch'
+      : nearest !== null
+        ? 'jump'
+        : 'run'
+  const sprite = pose === 'jump'
+    ? COMPACT_JUMP
+    : pose === 'crouch'
+      ? COMPACT_CROUCH
+      : tick % 2 === 0
+        ? COMPACT_RUN_A
+        : COMPACT_RUN_B
+  const top = pose === 'crouch' ? 1 : 0
+  for (let r = 0; r < sprite.length; r += 1) {
+    const line = sprite[r] ?? ''
+    for (let c = 0; c < line.length; c += 1) {
+      const ch = line[c] ?? ''
+      if (ch === ' ') continue
+      const style = ch === 'o' ? theme.statusFg : theme.accent
+      put(grid, w, top + r, heroX + c, ch, style)
+    }
+  }
+  if (bursting) {
+    for (const [row, col] of [[0, 9], [1, 10], [0, 1]] as const) {
+      put(grid, w, row, col, '✦', theme.success)
+    }
+  }
+  return grid.map(rowSegments)
+}
+
+/**
+ * TUI 用的 6 行紧凑欢迎卡：标题 + 3 行机器人场景 + 运行信息 + 按键提示。
+ * 每行恰好 width 显示列；只重绘这 6 行，给下方问答让出屏幕。
+ * CLI 仍使用 renderDynamicWelcome 的 16 行完整卡，两者互不影响。
+ */
+export function renderCompactWelcome(
+  width: number,
+  info: WelcomeInfo,
+  tick: number,
+  burstTick: number | null,
+): Segment[][] {
+  const w = Math.max(12, Math.floor(width))
+  const inner = w - 2
+  const level = sceneLevel(tick)
+  const bursting = burstProgress(tick, burstTick) >= 0
+  const bot = bursting ? '✦ CLEAR!' : tick % 2 === 0 ? '[o_o]' : '[-_-]'
+  const frame = (left: string, right: string, content: readonly Segment[]): Segment[] => [
+    seg(left, theme.border),
+    ...padSegments(clipSegments(content, inner), inner),
+    seg(right, theme.border),
+  ]
+  return [
+    frame('╭', '╮', [seg(`─ ◆ agent-harness · LV ${level} ${bot} `, bursting ? theme.success : theme.accent)]),
+    ...renderCompactScene(inner, tick, bursting).map(row => frame('│', '│', row)),
+    frame('├', '┤', [
+      seg(`─ ${info.preset} · ${info.model} · 工具 ${info.tools} · ${info.themeName}`, theme.meta),
+    ]),
+    frame('╰', '╯', [seg(` ${info.hints} `, theme.meta)]),
+  ]
+}
+
+/**
  * 分层模式用来原地重绘顶部卡片的转义脚本：DECSC 保存当前游标，
  * 绝对定位到第 1 行逐行清行重画，再 DECRC 回到当前游标。
  * 不写任何换行，因此不会把卡片行重复写入终端回滚。

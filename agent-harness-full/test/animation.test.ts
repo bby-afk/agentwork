@@ -8,6 +8,7 @@ import {
   SCENE_PERIOD,
   SCENE_ROWS,
   burstProgress,
+  renderCompactWelcome,
   renderDynamicWelcome,
   renderScene,
   renderCardScript,
@@ -160,4 +161,72 @@ test('renderSceneTitle：压缩模式只占一行且不越界', () => {
   const row = renderSceneTitle(24, 0, 1)
   assert.ok(row.length > 0)
   assert.ok(segmentWidth(row) <= 24)
+})
+
+/** 紧凑卡里的 3 行场景；跳起时底行无身体，下蹲时顶行无头。 */
+function compactScene(tick: number): string[] {
+  return renderCompactWelcome(60, info, tick, null)
+    .slice(1, 4)
+    .map(row => row.map(part => part.text).join(''))
+}
+
+test('renderCompactWelcome：固定 6 行、宽度不越界，任何姿态都看得到眼睛', () => {
+  for (const width of [20, 24, 40, 80]) {
+    const rows = renderCompactWelcome(width, info, 0, null)
+    assert.equal(rows.length, 6, `width=${width}`)
+    for (const row of rows) assert.equal(segmentWidth(row), width)
+  }
+  for (let tick = 0; tick < SCENE_PERIOD; tick += 1) {
+    assert.ok(compactScene(tick).some(row => row.includes('o o')), `tick ${tick} 应看得到机器人眼睛`)
+  }
+})
+
+test('renderCompactWelcome：地面障碍逼近才跳，横梁逼近才蹲且不画冲突障碍', () => {
+  const jumping: number[] = []
+  const crouching: number[] = []
+  for (let tick = 0; tick < SCENE_PERIOD * 3; tick += 1) {
+    const scene = compactScene(tick)
+    const top = scene[0] ?? ''
+    const bottom = scene[2] ?? ''
+    // 跳起时只有头脸、底行没有身体；下蹲时顶行没有头。
+    if (!bottom.includes('███████') && !bottom.includes('▀█████▀')) jumping.push(tick)
+    if (!top.includes('▀▄▄███▄')) crouching.push(tick)
+    const groundNear = /[▄▲]/.test(bottom.slice(1, 13))
+    const beamNear = /▀▀|▀█/.test(top.slice(1, 13))
+    if (jumping.includes(tick)) assert.ok(groundNear, `tick ${tick} 跳起时身前应有地面障碍`)
+    if (crouching.includes(tick)) {
+      assert.ok(beamNear, `tick ${tick} 下蹲时身前应有横梁`)
+      assert.equal(groundNear, false, `tick ${tick} 横梁逼近时不应同时画地面障碍`)
+    }
+  }
+  assert.ok(jumping.length > 0, '应有地面障碍触发的跳跃')
+  assert.ok(crouching.length > 0, '应有横梁触发的下蹲')
+  // 姿态不是按 24 tick 固定轮转：同一相位在不同周期里看到的障碍不同，姿态也应不同。
+  const poseOf = (tick: number): string => compactScene(tick).join('|')
+  const phaseVaries = Array.from({ length: SCENE_PERIOD }, (_, phase) => phase).some(
+    phase => poseOf(phase) !== poseOf(phase + SCENE_PERIOD),
+  )
+  assert.ok(phaseVaries, '同一相位在不同周期不应固定出同一姿态')
+})
+
+test('renderCompactWelcome：关卡、发送反馈、换主题宽度不变且 mono 无色', () => {
+  assert.ok(raw(renderCompactWelcome(60, info, 0, null)).includes('LV 1'))
+  assert.ok(raw(renderCompactWelcome(60, info, SCENE_PERIOD, null)).includes('LV 2'))
+  assert.ok(raw(renderCompactWelcome(60, info, 2, 0)).includes('CLEAR!'))
+
+  const widths = themeNames.map(() =>
+    renderCompactWelcome(56, info, 3, null).map(row => segmentWidth(row)).join(','),
+  )
+  try {
+    for (const name of themeNames) {
+      setTheme(name)
+      const got = renderCompactWelcome(56, info, 3, null).map(row => segmentWidth(row)).join(',')
+      assert.equal(got, widths[themeNames.indexOf(name)])
+    }
+    setTheme('mono')
+    const painted = renderCompactWelcome(56, info, 3, null).map(row => paint(row)).join('')
+    assert.equal(/3[0-7]m|4[0-7]m|9[0-7]m|38;2|48;2/.test(painted), false)
+  } finally {
+    setTheme('dark')
+  }
 })

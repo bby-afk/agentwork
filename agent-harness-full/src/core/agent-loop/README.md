@@ -27,7 +27,8 @@
 - 开始前会调用 `session.closeOpenTurn()`，恢复日志中崩溃遗留的开放轮次会先被闭合。
 - 每次请求前检查上下文预算，超限时用 `compactIfNeeded` 追加一条 `surfaceOp: replace` 的
   摘要消息遮蔽旧节点；原始事件不删，`/events` 仍可查。响应里的 `usage.inputTokens`
-  也参与预算判断。
+  既参与预算判断，也会作为可选 `usage` 字段写进 `assistant/message` 事件，
+  供界面显示输入/输出 token；这是既有事件 payload 的可选扩展，不新增事件类型。
 
 ## 与生产实现的差别
 

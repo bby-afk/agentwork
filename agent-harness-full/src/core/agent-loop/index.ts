@@ -275,7 +275,12 @@ export async function runTurn(
 
         session.append(
           'assistant/message',
-          { turn, step, message: response.message },
+          {
+            turn,
+            step,
+            message: response.message,
+            ...(response.usage === undefined ? {} : { usage: response.usage }),
+          },
           { surfaceOp: 'append' },
         )
         finalText = messageText(response.message)
