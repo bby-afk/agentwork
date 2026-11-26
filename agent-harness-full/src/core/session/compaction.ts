@@ -7,9 +7,11 @@
  */
 
 import { messageText, newMessageId, textBlock } from '../llm/index.ts'
-import type { Message } from '../llm/index.ts'
+import type { AssistantMessage, Message } from '../llm/index.ts'
 import { deriveEventMessage } from './index.ts'
 import type { Session } from './index.ts'
+import { foldRequestHeader, foldServerToolEcho } from './request-header.ts'
+import type { ServerToolEcho } from './types.ts'
 
 /** 上下文压缩策略。 */
 export interface CompactionOptions {
@@ -154,5 +156,71 @@ export function compactIfNeeded(session: Session, options: CompactionOptions = {
     },
   )
 
+  // 抢救被遮蔽消息里的服务端工具回显：签名/引用只挂在 assistant 消息上，
+  // 一旦节点被遮蔽就不再进入 deriveMessages()，下一轮请求无法原样回传。
+  // 放到 request/header 的事件 payload（非消息面、不会被压缩），请求前再插回。
+  const header = foldRequestHeader(events)
+  if (header !== undefined) {
+    const echoes: ServerToolEcho[] = []
+    for (const pair of shadowed) {
+      const message = pair.message
+      if (message.role !== 'assistant') continue
+      const assistant = message as AssistantMessage
+      const hasServerFields =
+        (assistant.serverToolCalls !== undefined && assistant.serverToolCalls.length > 0)
+        || (assistant.annotations !== undefined && assistant.annotations.length > 0)
+      if (!hasServerFields) continue
+      // 带未回答函数调用的 assistant 不能重插：会造成非法的 tool 消息序列。
+      if (assistant.content.some(block => block.type === 'tool-call')) continue
+      echoes.push({
+        messageId: assistant.id,
+        sourceSeq: pair.seq,
+        shadowSeq: session.seq - 1,
+        message: assistant,
+      })
+    }
+    if (echoes.length > 0) {
+      session.append('request/header', { header, reason: 'compaction', serverToolEcho: echoes })
+    }
+  }
+
   return { compacted: true, removed: shadowed.length, estimatedTokens: estimated }
+}
+
+/**
+ * 把压缩时抢救出的服务端工具回显插回请求消息数组。
+ *
+ * 这些消息原本在日志里，被压缩遮蔽后才不出现在 `deriveMessages()`；
+ * 在真正发请求前按原位置插回，让 `toWireMessage` 能原样回传签名/引用。
+ * 不改 session、不追加事件；按 messageId 去重，已存在的不再插。
+ */
+export function rehydrateServerToolEcho(
+  session: Session,
+  messages: readonly Message[],
+): readonly Message[] {
+  const echoes = foldServerToolEcho(session.events())
+  if (echoes.length === 0) return messages
+
+  const present = new Set(messages.map(message => message.id))
+  const missing = echoes.filter(echo => !present.has(echo.messageId))
+  if (missing.length === 0) return messages
+
+  // 锚点：最后一个压缩摘要节点之后，正是被遮蔽消息原来的位置。
+  const events = session.events()
+  const surface = session.surface
+  let anchor = -1
+  for (const seq of surface.nodes) {
+    const event = events[seq]
+    if (event === undefined || event.type !== 'user/message') continue
+    if (event.data.source?.kind === 'agent' && event.data.source.reason === 'compaction') {
+      const message = deriveEventMessage(event)
+      if (message === undefined) continue
+      const index = messages.findIndex(candidate => candidate.id === message.id)
+      if (index >= 0) anchor = index
+    }
+  }
+
+  const insertAt = anchor >= 0 ? anchor + 1 : Math.min(1, messages.length)
+  const insert = missing.map(echo => echo.message as Message)
+  return [...messages.slice(0, insertAt), ...insert, ...messages.slice(insertAt)]
 }

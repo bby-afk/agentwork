@@ -36,6 +36,12 @@
   `tool/result` 仍按模型顺序写入。单次工具有 `toolTimeoutMs`（默认 30 秒，0 关闭）
   硬超时，超时回灌 `TOOL_TIMEOUT` 错误结果；它不能终止工具内部的 I/O。
   上游还有批量执行器与审批流程，这里没有。
-- 流式文本增量只经 `onDelta` 透传给调用方，不写进事件日志；没有 `assistant/attempt`、
-  流分片事件、重试或 `request/context`。
+- 流式文本增量经 `onDelta` 透传，正常完成时只写一条完整 `assistant/message`；
+  若流式中途断网/超时/取消，`finally` 会把已吐出的增量落成一条带 `partial: true` 的
+  `assistant/message`，避免整段回答丢失。仍没有 `assistant/attempt`、逐分片事件、
+  重试或 `request/context`。
+- 压缩时若被遮蔽的 assistant 消息带 DeepSeek 服务端工具回显（`serverToolCalls` /
+  `annotations`），会采集到 `request/header.serverToolEcho`；每次请求前
+  `rehydrateServerToolEcho` 把它们插回消息数组，让签名/引用原样回传。
+- 持久化仍靠显式 `/save` 快照；`kill -9` 会丢掉上次保存以来的全部内容。
 - 没有常驻循环、inbox、`followup`/`steer`/`inject` 或跨轮次唤醒。

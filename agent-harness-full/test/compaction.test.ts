@@ -185,6 +185,51 @@ test('runTurn：默认压缩超长历史；compaction:false 时不压缩', async
   ), false)
 })
 
+test('compaction：遮蔽带签名的 assistant 时采集 echo，不带签名时不采集', () => {
+  const signed: AssistantMessage = {
+    ...assistant([textBlock('带签名')]),
+    serverToolCalls: [{
+      index: 0,
+      calls: [{ index: 0, id: 'c', type: 'deepseek_read_url', status: 'completed', signature: 'enc' }],
+    }],
+  }
+  const session = Session.create()
+  session.append('request/header', {
+    header: { config: { provider: 'deepseek', model: 'deepseek-chat' } }, reason: 'initial',
+  })
+  session.append('system/message', {
+    turn: 0, step: 0, message: { id: newMessageId('system'), role: 'system', content: [textBlock('sys')] },
+  }, { surfaceOp: 'append' })
+  session.append('user/message', user('问题'), { surfaceOp: 'append' })
+  session.append('assistant/message', { turn: 1, step: 1, message: signed }, { surfaceOp: 'append' })
+  appendUser(session, '再问一句')
+  session.append('assistant/message', { turn: 2, step: 1, message: assistant([textBlock('新答')]) }, { surfaceOp: 'append' })
+
+  const result = compactIfNeeded(session, { maxMessages: 3, keepRecent: 1 })
+  assert.equal(result.compacted, true)
+  const echoes = session.events().flatMap(event =>
+    event.type === 'request/header' && event.data.serverToolEcho !== undefined ? event.data.serverToolEcho : [],
+  )
+  assert.equal(echoes.length, 1)
+  assert.equal(echoes[0]?.messageId, signed.id)
+  assert.deepEqual(echoes[0]?.message.serverToolCalls, signed.serverToolCalls)
+  // echo 不进消息面：被遮蔽的消息不应重复出现在 deriveMessages。
+  assert.equal(session.deriveMessages().some(message => message.id === signed.id), false)
+
+  const plainSession = Session.create()
+  plainSession.append('system/message', {
+    turn: 0, step: 0, message: { id: newMessageId('system'), role: 'system', content: [textBlock('sys')] },
+  }, { surfaceOp: 'append' })
+  appendUser(plainSession, '问题')
+  plainSession.append('assistant/message', { turn: 1, step: 1, message: assistant([textBlock('普通答')]) }, { surfaceOp: 'append' })
+  appendUser(plainSession, '再问')
+  plainSession.append('assistant/message', { turn: 2, step: 1, message: assistant([textBlock('新答')]) }, { surfaceOp: 'append' })
+  compactIfNeeded(plainSession, { maxMessages: 3, keepRecent: 1 })
+  assert.equal(plainSession.events().some(event =>
+    event.type === 'request/header' && event.data.serverToolEcho !== undefined,
+  ), false)
+})
+
 /** 用一个最小 Agent 包装现成会话，避免压缩测试依赖 preset 装配。 */
 function sessionAgent(session: Session): Agent {
   return new Agent({

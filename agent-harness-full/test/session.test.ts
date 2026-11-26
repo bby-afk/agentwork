@@ -8,6 +8,7 @@ import {
   headerEquals,
   interruptedTurnClosers,
   KNOWN_SESSION_EVENT_TYPES,
+  newMessageId,
   Session,
   SessionPreparation,
   SessionStore,
@@ -159,6 +160,45 @@ test('快照恢复保留事件、序号与消息历史', () => {
   assert.equal(restored.seq, session.seq)
   assert.equal(restored.isEnded, true)
   assert.deepEqual(restored.deriveMessages().map(message => message.role), ['system', 'user'])
+})
+
+test('快照恢复保留 partial 标记与 serverToolEcho', () => {
+  const session = Session.create()
+  session.append('request/header', {
+    header: { config: { provider: 'deepseek', model: 'deepseek-flash' } }, reason: 'initial',
+  })
+  const partial: AssistantMessage = {
+    id: newMessageId('assistant'), role: 'assistant', content: [textBlock('半句')],
+  }
+  session.append('assistant/message', {
+    turn: 1, step: 1, message: partial, partial: true,
+  }, { surfaceOp: 'append' })
+  const echoMessage: AssistantMessage = {
+    id: newMessageId('assistant'), role: 'assistant', content: [textBlock('带签名')],
+    serverToolCalls: [{
+      index: 0,
+      calls: [{ index: 0, id: 'c', type: 'deepseek_read_url', status: 'completed', signature: 'enc' }],
+    }],
+  }
+  session.append('request/header', {
+    header: { config: { provider: 'deepseek', model: 'deepseek-flash' } }, reason: 'compaction',
+    serverToolEcho: [{ messageId: echoMessage.id, sourceSeq: 1, shadowSeq: 3, message: echoMessage }],
+  })
+
+  const restored = Session.restore(JSON.parse(JSON.stringify(session.snapshot())) as ReturnType<Session['snapshot']>)
+  const events = restored.events()
+  const partialEvent = events.find(event => event.type === 'assistant/message')
+  assert.ok(partialEvent !== undefined)
+  assert.equal(partialEvent.type, 'assistant/message')
+  if (partialEvent.type === 'assistant/message') assert.equal(partialEvent.data.partial, true)
+  const echoEvent = events.find(event => event.type === 'request/header' && event.data.serverToolEcho !== undefined)
+  assert.ok(echoEvent !== undefined)
+  assert.equal(echoEvent.type, 'request/header')
+  if (echoEvent.type === 'request/header') {
+    const echo = echoEvent.data.serverToolEcho?.[0]
+    assert.equal(echo?.messageId, echoMessage.id)
+    assert.deepEqual(echo?.message.serverToolCalls?.[0]?.calls[0]?.signature, 'enc')
+  }
 })
 
 test('restore 拒绝未知且不可忽略的事件类型', () => {

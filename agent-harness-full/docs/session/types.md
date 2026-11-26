@@ -19,8 +19,12 @@
   `interrupted` / `forked`；通过声明合并可以扩展。
 - `SessionEvent`：不可变事件；消息面事件额外带 `surfaceOp`，可选
   `sourceEventSeqs`；非消息面事件禁止带这两个字段。
-- `assistant/message` 的负载带可选 `usage?: TokenUsage`（本次响应的输入/输出 token）。
-  这是既有事件的可选字段，不新增事件类型，保存/恢复后仍保留。
+- `assistant/message` 的负载带可选 `usage?: TokenUsage`（本次响应的输入/输出 token）
+  与 `partial?: true`（流式中断后落下的部分回答）。两者都是既有事件的可选字段，
+  不新增事件类型，保存/恢复后仍保留。
+- `ServerToolEcho`：压缩时被遮蔽的服务端工具回显，含完整原 `AssistantMessage`、
+  原序号与遮蔽事件序号；挂在 `request/header` 的可选 `serverToolEcho` 字段，
+  不进入消息面，请求前由 `rehydrateServerToolEcho` 插回。
 - `SurfaceOp`：`'append'` 或 `{ op: 'replace', startSeq, endSeq }`。
 - `SessionSnapshot`：版本、元数据、`inheritedEventCount` 与全部事件。
 

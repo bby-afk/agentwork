@@ -17,6 +17,7 @@ import {
   textBlock,
   type AssistantContent,
   type AssistantMessage,
+  type ChatClient,
 } from '../src/index.ts'
 
 const encoder = new TextEncoder()
@@ -253,6 +254,77 @@ test('runTurn 透传 onDelta：不新增事件，增量只含最终回答', asyn
   const events = agent.session.events()
   assert.equal(events.filter(event => event.type === 'assistant/message').length, 2)
   assert.equal(events.some(event => event.type.startsWith('stream/')), false)
+})
+
+test('runTurn 流式中断：已吐出的增量落成一条 partial 回答，不丢失', async () => {
+  const agent = new Agent({
+    systemPrompt: '测试流式中断',
+    config: { provider: 'deepseek', model: 'deepseek-chat' },
+    registry: new ToolRegistry(),
+    policy: { allow: [] },
+  })
+  const llm: ChatClient = {
+    async chat(chatRequest) {
+      chatRequest.onDelta?.('部分')
+      chatRequest.onDelta?.('回答')
+      throw new Error('stream broken')
+    },
+  }
+  const result = await runTurn(agent, '问题', llm, { onDelta: () => {} })
+
+  assert.equal(result.status, 'error')
+  assert.equal(result.finalText, '部分回答')
+  const events = agent.session.events()
+  const partials = events.filter(event => event.type === 'assistant/message' && event.data.partial === true)
+  assert.equal(partials.length, 1)
+  const partial = partials[0]
+  if (partial?.type === 'assistant/message') {
+    assert.equal(finalizeText(partial.data.message), '部分回答')
+  }
+  assert.equal(events.at(-1)?.type, 'turn/end')
+  assert.equal(events.some(event => event.type.startsWith('stream/')), false)
+})
+
+test('runTurn 流式取消：中断的增量也落 partial，状态为 aborted', async () => {
+  const agent = new Agent({
+    systemPrompt: '测试流式取消',
+    config: { provider: 'deepseek', model: 'deepseek-chat' },
+    registry: new ToolRegistry(),
+    policy: { allow: [] },
+  })
+  const controller = new AbortController()
+  const llm: ChatClient = {
+    async chat(chatRequest) {
+      chatRequest.onDelta?.('半句')
+      controller.abort()
+      throw new Error('aborted')
+    },
+  }
+  const result = await runTurn(agent, '问题', llm, { signal: controller.signal, onDelta: () => {} })
+  assert.equal(result.status, 'aborted')
+  assert.equal(result.finalText, '半句')
+  assert.equal(
+    agent.session.events().filter(event => event.type === 'assistant/message' && event.data.partial === true).length,
+    1,
+  )
+})
+
+test('runTurn 零增量抛错：不落 partial 回答', async () => {
+  const agent = new Agent({
+    systemPrompt: '测试零增量',
+    config: { provider: 'deepseek', model: 'deepseek-chat' },
+    registry: new ToolRegistry(),
+    policy: { allow: [] },
+  })
+  const llm: ChatClient = {
+    async chat() {
+      throw new Error('failed before any delta')
+    },
+  }
+  const result = await runTurn(agent, '问题', llm)
+  assert.equal(result.status, 'error')
+  assert.equal(result.finalText, '')
+  assert.equal(agent.session.events().filter(event => event.type === 'assistant/message').length, 0)
 })
 
 function finalizeText(message: AssistantMessage): string {

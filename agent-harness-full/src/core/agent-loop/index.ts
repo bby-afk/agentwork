@@ -28,6 +28,7 @@ import {
   canonicalHeader,
   compactIfNeeded,
   headerEquals,
+  rehydrateServerToolEcho,
   ToolCallRecovery,
 } from '../session/index.ts'
 import type { Session } from '../session/index.ts'
@@ -252,6 +253,16 @@ export async function runTurn(
       session.append('step/start', { turn, step })
       const stepStartSeq = session.seq - 1
       let stepOutcome: 'continue' | 'completed' | 'aborted' = 'continue'
+      // 流式中断保底：累计本步已吐出的增量；成功写入完整响应后不再落部分回答。
+      let streamedText = ''
+      let assistantAppended = false
+      const wrappedOnDelta: ChatDeltaHandler | undefined =
+        options.onDelta === undefined
+          ? undefined
+          : text => {
+              streamedText += text
+              options.onDelta?.(text)
+            }
 
       try {
         // 请求头是日志的一部分：每个请求都能由最近的快照重建。
@@ -265,10 +276,10 @@ export async function runTurn(
 
         const response = await llm.chat({
           config: agent.config,
-          messages: dropOrphanToolResults(session.deriveMessages()),
+          messages: rehydrateServerToolEcho(session, dropOrphanToolResults(session.deriveMessages())),
           ...(header.tools === undefined ? {} : { tools: header.tools }),
           ...(signal === undefined ? {} : { signal }),
-          ...(options.onDelta === undefined ? {} : { onDelta: options.onDelta }),
+          ...(wrappedOnDelta === undefined ? {} : { onDelta: wrappedOnDelta }),
           ...(options.onReasoning === undefined ? {} : { onReasoning: options.onReasoning }),
         })
         lastInputTokens = response.usage?.inputTokens
@@ -283,6 +294,7 @@ export async function runTurn(
           },
           { surfaceOp: 'append' },
         )
+        assistantAppended = true
         finalText = messageText(response.message)
 
         const toolCalls = response.message.content.filter(
@@ -347,6 +359,25 @@ export async function runTurn(
           }
         }
       } finally {
+        // 流式中断（断网/超时/Ctrl+C）时 llm.chat 抛错且没有完整响应，
+        // 把已吐出的增量落成一条带 partial 标记的 assistant，避免整段回答丢失。
+        if (!assistantAppended && streamedText.length > 0) {
+          session.append(
+            'assistant/message',
+            {
+              turn,
+              step,
+              message: {
+                id: newMessageId('assistant'),
+                role: 'assistant',
+                content: [textBlock(streamedText)],
+              },
+              partial: true,
+            },
+            { surfaceOp: 'append' },
+          )
+          finalText = streamedText
+        }
         // 无论本步正常结束、取消还是抛错，都补齐未回答调用并闭合步骤边界。
         closePendingCalls(session, stepStartSeq)
         session.append('step/end', { turn, step })

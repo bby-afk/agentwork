@@ -11,6 +11,7 @@ import type {
   DeveloperMessage,
   LlmCallConfig,
   LlmFailure,
+  MessageId,
   SystemMessage,
   TokenUsage,
   ToolCallId,
@@ -88,7 +89,21 @@ export interface EpochHeader {
 }
 
 /** `request/header` 快照的写入原因。 */
-export type RequestHeaderReason = 'initial' | 'resume' | 'change' | 'series'
+export type RequestHeaderReason = 'initial' | 'resume' | 'change' | 'series' | 'compaction'
+
+/**
+ * 压缩时从被遮蔽的消息里抢救出来的服务端工具回显数据。
+ * 完整保存原 assistant 消息，供下一轮请求前原样插回消息面；
+ * 挂在 `request/header` 事件 payload 上（不是 header 内部，避免被 canonicalHeader stripping）。
+ */
+export interface ServerToolEcho {
+  readonly messageId: MessageId
+  /** 原消息在日志中的序号，用于稳定排序。 */
+  readonly sourceSeq: SessionSeq
+  /** 遮蔽它的压缩事件序号，仅作审计。 */
+  readonly shadowSeq: SessionSeq
+  readonly message: AssistantMessage
+}
 
 /**
  * 可追加的事件类型到负载的映射。这是会话日志的唯一协议。
@@ -123,6 +138,8 @@ export interface SessionEventMap {
     step: number
     message: AssistantMessage
     usage?: TokenUsage
+    /** 流式中断后落下的部分回答；完整响应不标记。 */
+    partial?: true
   }
   /** 模型请求一次工具调用；`arguments` 保留模型产出的原始字符串。 */
   'tool/call': {
@@ -146,6 +163,8 @@ export interface SessionEventMap {
     reason: RequestHeaderReason
     /** 本次请求开启一个新的消息序列。 */
     startsSeries?: true
+    /** 压缩时被遮蔽的服务端工具回显；只在此处累积，不进入消息面。 */
+    serverToolEcho?: readonly ServerToolEcho[]
   }
   /** fork 子会话中标记继承前缀结束位置。 */
   'session/end-seed': { inherited?: true }

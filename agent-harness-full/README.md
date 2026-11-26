@@ -48,7 +48,7 @@
 ```sh
 npm install                   # 只有 typescript 与 @types/node，运行时零依赖
 cp .env.example .env          # 填 DEEPSEEK_API_KEY；不填也能跑下面的 --mock
-npm run typecheck && npm test # 202 个用例，全部离线
+npm run typecheck && npm test # 208 个用例，全部离线
 npm run chat -- --mock        # 无 Key、无网络，跑通「请求→工具→回灌→回复」
 ```
 
@@ -206,6 +206,11 @@ await runTurn(agent, '继续', llm)
 ```
 
 `runTurn` 在开始前也会调用一次 `session.closeOpenTurn()` 兜底；对已经平衡的日志不写入任何事件。
+
+流式回答中途断网/超时/Ctrl+C 时，已吐出的文本会落成一条 `partial` 回答，不会整段丢失；
+压缩时被遮蔽的 DeepSeek 服务端工具回显（签名/引用）会挂在 `request/header` 上，请求前插回，
+内置联网的页面内容可继续回传。两者都**不新增事件类型**。但持久化仍是显式 `/save` 快照：
+`kill -9` 会丢掉上次保存以来的全部内容。
 
 ## 元数据爬虫（M1）
 

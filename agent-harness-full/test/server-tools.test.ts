@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
+  compactIfNeeded,
   DeepSeekChatClient,
   MockChatClient,
   newMessageId,
@@ -169,4 +170,38 @@ test('runTurn 两轮：会话日志往返后扩展字段仍在请求里', async 
     assistantInHistory && 'serverToolCalls' in assistantInHistory ? assistantInHistory.serverToolCalls : undefined,
     [serverCall],
   )
+})
+
+test('压缩后签名被抢救并插回请求，且只出现一次', async () => {
+  const signed: AssistantMessage = {
+    ...{ id: newMessageId('assistant'), role: 'assistant' as const, content: [textBlock('带签名回答')] },
+    annotations: [annotation],
+    serverToolCalls: [serverCall],
+  }
+  const plain: AssistantMessage = {
+    id: newMessageId('assistant'),
+    role: 'assistant',
+    content: [textBlock('普通回答')],
+  }
+  // 三轮：第一轮带签名，后两轮普通；压缩把第一轮的消息遮蔽。
+  const llm = new MockChatClient([() => signed, () => plain, () => plain])
+  const ready = createAppAgent({ preset: 'deepseek-web' })
+  await runTurn(ready, '第一轮', llm)
+  await runTurn(ready, '第二轮', llm)
+  const compacted = compactIfNeeded(ready.session, { maxMessages: 3, keepRecent: 1 })
+  assert.equal(compacted.compacted, true)
+
+  // 被遮蔽的签名消息不在消息面里（不重复），但日志里有 echo 记录。
+  assert.equal(ready.session.deriveMessages().some(message => message.id === signed.id), false)
+  assert.ok(ready.session.events().some(
+    event => event.type === 'request/header' && event.data.serverToolEcho !== undefined,
+  ))
+
+  await runTurn(ready, '第三轮', llm)
+  const third = llm.requests[2]
+  const matching = third?.messages.filter(message => message.id === signed.id) ?? []
+  assert.equal(matching.length, 1, '签名消息应恰好插回一次')
+  const echoed = matching[0]
+  assert.deepEqual(echoed && 'serverToolCalls' in echoed ? echoed.serverToolCalls : undefined, [serverCall])
+  assert.deepEqual(echoed && 'annotations' in echoed ? echoed.annotations : undefined, [annotation])
 })

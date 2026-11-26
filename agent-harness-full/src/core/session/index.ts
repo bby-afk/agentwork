@@ -46,7 +46,7 @@ export {
   TOOL_OUTCOME_UNKNOWN,
 } from './repair.ts'
 export type { OpenTurnCloseCause } from './repair.ts'
-export { canonicalHeader, foldRequestHeader, headerEquals } from './request-header.ts'
+export { canonicalHeader, foldRequestHeader, foldServerToolEcho, headerEquals } from './request-header.ts'
 export { KNOWN_SESSION_EVENT_TYPES } from './known-event-types.ts'
 export {
   deriveEventMessage,
@@ -59,7 +59,7 @@ export type { SessionSurface } from './surface.ts'
 export { ToolHistoryProjection } from './tool-history.ts'
 export type { ToolHistory, ToolHistoryUpdate } from './tool-history.ts'
 export { deepFreeze, snapshotJsonValue } from './json.ts'
-export { compactIfNeeded, estimateMessagesTokens } from './compaction.ts'
+export { compactIfNeeded, estimateMessagesTokens, rehydrateServerToolEcho } from './compaction.ts'
 export type { CompactionOptions, CompactionResult } from './compaction.ts'
 export type { JsonValue } from './json.ts'
 
