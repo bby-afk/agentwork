@@ -50,6 +50,33 @@ test('configureAppModel：模型与采样参数进入 Agent 配置和请求体',
   }
 })
 
+test('deepseek-web preset：强制 deepseek-flash 并携带服务端工具', async () => {
+  try {
+    // 即使命令行指定了别的模型，内置联网 preset 仍然强制 flash。
+    configureAppModel({ model: 'deepseek-reasoner', temperature: 0.4 })
+    const agent = createAppAgent({ preset: 'deepseek-web' })
+    assert.equal(agent.config.model, 'deepseek-flash')
+    assert.equal(agent.config.temperature, 0.4)
+    assert.deepEqual(agent.config.serverTools?.map(tool => tool.type), [
+      'deepseek_web_search',
+      'deepseek_read_url',
+    ])
+    assert.deepEqual(agent.registry.listTools(), [])
+    assert.equal(agent.systemPrompt.includes('deepseek-reasoner'), false)
+
+    const llm = new MockChatClient([() => assistant('完成')])
+    await runTurn(agent, '问题', llm)
+    const sent = llm.requests[0]?.config
+    assert.equal(sent?.model, 'deepseek-flash')
+    assert.deepEqual(sent?.serverTools?.map(tool => tool.type), [
+      'deepseek_web_search',
+      'deepseek_read_url',
+    ])
+  } finally {
+    reset()
+  }
+})
+
 test('configureAppModel：空模型名被拒绝，不影响已有配置', () => {
   configureAppModel({ model: 'kept-model' })
   assert.throws(() => configureAppModel({ model: '   ' }), /模型名不能为空/)

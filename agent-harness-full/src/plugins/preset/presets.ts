@@ -5,6 +5,7 @@
  * preset 只是引用它们，所以"改能力集合"改的是这份数据，不是装配代码。
  */
 
+import { DEEPSEEK_WEB_SERVER_TOOLS } from '../../core/llm/index.ts'
 import { createCrawlerTools } from '../crawler/index.ts'
 import { createFilesystemTools } from '../filesystem/index.ts'
 import { createSubagentTool } from '../subagent/index.ts'
@@ -214,6 +215,28 @@ export const SHIPPED_PRESETS: readonly PresetDefinition[] = [
       },
       { name: 'filesystem', config: { read: true, write: false } },
       { name: 'subagent', config: { maxRounds: 6 } },
+    ],
+  },
+  {
+    id: 'deepseek-web',
+    name: 'DeepSeek 内置联网',
+    description: '用 DeepSeek 服务端内置搜索与读链接调研；模型 deepseek-flash，不挂本地联网工具',
+    order: 5,
+    model: 'deepseek-flash',
+    serverTools: DEEPSEEK_WEB_SERVER_TOOLS,
+    plugins: [
+      {
+        name: 'persona',
+        config: {
+          // 不用 {{model}}：全局模型变量会被 createPresetRegistry 覆盖成 deepseek-chat。
+          prefix: '你是一个使用 DeepSeek 内置联网工具的调研 agent。联网检索与网页读取由服务端自动完成，你不需要调用本地工具。',
+          rules: [
+            '回答中的事实必须来自服务端搜索或读取到的来源，不要用自己的先验知识补事实。',
+            '不要尝试调用 web-search、fetch_page 或抓取库工具；它们在这个 preset 里不存在。',
+            '搜索不到或来源不可靠时直接说明"没能查到"，不要编造链接或结论。',
+          ],
+        },
+      },
     ],
   },
 ]

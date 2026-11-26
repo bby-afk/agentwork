@@ -145,7 +145,10 @@ async function main(): Promise<number> {
   }
   const isAnimated = isTTY && !noColor
   // 顶部卡片只在启动时写一次；问答从卡片下方起纯追加，终端回滚能保留历史。
+  // 动画路径必须把首帧也定位到第 1 行，否则 npm 日志后的首帧与后续原地重绘错位，
+  // 旧卡片底部会残留成断断续续的第二张卡。
   const initialRows = isAnimated ? renderDynamicWelcome(width, info, 0, null) : renderWelcome(width, info)
+  if (isAnimated) process.stdout.write('\x1b[H')
   process.stdout.write(`${initialRows.map(emit).join('\n')}\n\n`)
 
   // TTY 下循环原地重绘顶部卡片；管道/NO_COLOR 只打印一次静态卡片。

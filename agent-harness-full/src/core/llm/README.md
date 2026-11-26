@@ -24,6 +24,11 @@
 - 失败码：`MISSING_API_KEY` / `AUTH` / `RATE_LIMIT` / `HTTP` / `NETWORK` / `ABORTED` / `MALFORMED`。
 - `developer` 消息在 OpenAI 兼容接口上映射为 `user`（DeepSeek 没有该角色）。
 - 只有工具调用时 assistant `content` 为 `null`，避免部分服务拒绝空字符串。
+- `LlmCallConfig.serverTools` 可声明 DeepSeek 服务端内置工具（`deepseek_web_search` /
+  `deepseek_read_url`），与普通 function 工具并列写入 `tools`，不发送 `tool_choice`。
+- 内置工具返回的 `annotations` 与 `server_tool_calls` 挂在 `AssistantMessage` 上，
+  随会话日志无损保存，并在下一轮 `toWireMessage` 中原样回传；`signature` 不能重建，
+  丢失就读不到之前读过的网页。流式字段从最终 chunk 的 `delta` / `message` 捕获。
 
 ## 流式路径
 

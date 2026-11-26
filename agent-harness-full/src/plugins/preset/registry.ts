@@ -30,6 +30,8 @@ interface Built {
   readonly systemPrompt: string
   readonly permissions: readonly ToolPermission[]
   readonly rows: readonly CompositionRow[]
+  readonly model?: string
+  readonly serverTools?: PresetDefinition['serverTools']
   readonly unregister: () => void
 }
 
@@ -55,6 +57,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  */
 export function definitionProblem(definition: PresetDefinition, catalog: Catalog): string | undefined {
   if (definition.id.trim().length === 0) return 'preset id 不能为空'
+  if (definition.model !== undefined && (typeof definition.model !== 'string' || definition.model.trim().length === 0)) {
+    return `preset ${definition.id}：model 必须是非空字符串`
+  }
+  if (definition.serverTools !== undefined) {
+    if (!Array.isArray(definition.serverTools)) return `preset ${definition.id}：serverTools 必须是工具声明列表`
+    for (const tool of definition.serverTools) {
+      if (!isRecord(tool) || typeof tool['type'] !== 'string' || tool['type'].length === 0) {
+        return `preset ${definition.id}：serverTools 每项都要有非空 type`
+      }
+    }
+  }
   if (!Array.isArray(definition.plugins)) return `preset ${definition.id}：plugins 必须是插件行列表`
   const seen = new Set<string>()
   for (const [index, row] of definition.plugins.entries()) {
@@ -205,6 +218,8 @@ export class PresetRegistry {
       systemPrompt,
       permissions,
       rows,
+      ...(definition.model === undefined ? {} : { model: definition.model }),
+      ...(definition.serverTools === undefined ? {} : { serverTools: definition.serverTools }),
       unregister: () => { for (const dispose of disposers) dispose() },
     }
   }
@@ -365,5 +380,7 @@ function compositionOf(generation: Generation): PresetComposition {
     systemPrompt: built.systemPrompt,
     permissions: built.permissions,
     rows: built.rows,
+    ...(built.model === undefined ? {} : { model: built.model }),
+    ...(built.serverTools === undefined ? {} : { serverTools: built.serverTools }),
   }
 }

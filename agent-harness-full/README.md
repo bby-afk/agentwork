@@ -48,7 +48,7 @@
 ```sh
 npm install                   # 只有 typescript 与 @types/node，运行时零依赖
 cp .env.example .env          # 填 DEEPSEEK_API_KEY；不填也能跑下面的 --mock
-npm run typecheck && npm test # 187 个用例，全部离线
+npm run typecheck && npm test # 195 个用例，全部离线
 npm run chat -- --mock        # 无 Key、无网络，跑通「请求→工具→回灌→回复」
 ```
 
@@ -83,6 +83,7 @@ npm run chat -- --preset minimal  # 只给只读文件工具，不给联网
 npm run tui                     # TUI 版分层界面，同一个会话内核换一层皮
 npm run tui -- --mock --preset research
 npm run tui -- --theme light    # 白底终端用 light，没真彩色就用 mono
+npm run chat -- --preset deepseek-web  # DeepSeek 服务端内置联网（强制 deepseek-flash）
 npm run chat -- --model deepseek-reasoner --temperature 0.2 --max-tokens 4096
 ```
 
@@ -165,9 +166,16 @@ console.log(agent.session.events())
 
 一个 preset = 若干行插件声明 + 展示元数据；声明里只写插件名和 `config`，真正的工具与提示词段落
 由目录（`createCatalog`）装配出来，所以「这个 Agent 能看见什么」是数据而不是装配代码里的分支。
-出厂四条：`standard`（读写 + 联网 + 抓取库查询）、`research`（只读 + 联网 + 抓取库查询）、
-`minimal`（只读，无网络，也查询不到抓取库）、`delegation`（只读 + 子 Agent 委派）。
-两条联网 preset 的 persona 都要求**先 web-search / fetch_page 联网查证**，本地抓取库只作离线兜底或交叉核对，不再优先查。
+出厂五条：`standard`（读写 + 联网 + 抓取库查询）、`research`（只读 + 联网 + 抓取库查询）、
+`minimal`（只读，无网络，也查询不到抓取库）、`delegation`（只读 + 子 Agent 委派）、
+`deepseek-web`（DeepSeek 服务端内置搜索/读链接，模型 `deepseek-flash`，不挂本地联网工具）。
+前两条联网 preset 的 persona 都要求**先 web-search / fetch_page 联网查证**，本地抓取库只作离线兜底或交叉核对，不再优先查。
+
+`deepseek-web` 用 `npm run chat -- --preset deepseek-web` 启动：搜索与读网页都在 DeepSeek 服务端完成，
+不需要 Bing/Tavily 或额外 Key；使用这个 preset 时**强制模型 `deepseek-flash`**，`--model` /
+`DEEPSEEK_MODEL` 对模型的覆盖会被忽略（温度、maxTokens 仍生效）。响应里的引用和读链接
+`signature` 会随会话日志原样回传，下一轮才能继续用已读网页；但上下文压缩会遮蔽旧消息，
+很长的对话仍可能丢掉较早的 `signature`。内置工具调用单独计费，且由服务端决定是否搜索。
 
 把 JSON 声明放进 `.agent-harness/presets/*.json` 即可新增或按 id 覆盖 preset，
 `share/example-preset.json` 是可复制的样例；坏文件会在启动时报出，装配失败的 preset

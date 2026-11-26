@@ -89,14 +89,33 @@ function toolNames(host: PresetRegistry, id: string): string[] {
     .sort()
 }
 
-test('出厂名册：按 order 排序，四条都能装配成功', () => {
+test('出厂名册：按 order 排序，五条都能装配成功', () => {
   const host = createPresetRegistry({ root: process.cwd(), model: MODEL })
   assert.deepEqual(
     host.list().map(row => row.id),
-    ['standard', 'research', 'minimal', 'delegation'],
+    ['standard', 'research', 'minimal', 'delegation', 'deepseek-web'],
   )
   for (const row of host.list()) assert.equal(row.broken, undefined, `${row.id} 装配失败：${row.broken}`)
   assert.equal(host.defaultId, 'standard')
+})
+
+test('deepseek-web preset：服务端工具与模型声明，不挂本地联网工具', () => {
+  const host = createPresetRegistry({ root: process.cwd(), model: MODEL })
+  const composition = host.compose('deepseek-web')
+  assert.equal(composition.model, 'deepseek-flash')
+  assert.deepEqual(composition.serverTools?.map(tool => tool.type), [
+    'deepseek_web_search',
+    'deepseek_read_url',
+  ])
+  assert.deepEqual(toolNames(host, 'deepseek-web'), [])
+  assert.match(composition.systemPrompt, /内置联网工具/)
+  // 出厂的联网 preset 不受影响。
+  for (const id of ['standard', 'research']) {
+    const other = host.compose(id)
+    assert.equal(other.model, undefined, `${id} 不应声明模型`)
+    assert.equal(other.serverTools, undefined, `${id} 不应声明服务端工具`)
+    assert.ok(toolNames(host, id).includes('web-search'), `${id} 应保留 web-search`)
+  }
 })
 
 test('作用域隔离：每个 preset 各自一份工具集，互不串门', () => {

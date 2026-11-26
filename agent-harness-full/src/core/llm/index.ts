@@ -69,11 +69,53 @@ export interface DeveloperMessage {
   readonly content: readonly DeveloperContent[]
 }
 
+/** DeepSeek 服务端内置工具声明；工具调用在服务端完成，客户端不执行。 */
+export interface ServerTool {
+  readonly type: string
+}
+
+/** 内置联网工具：服务端搜索与读取链接。 */
+export const DEEPSEEK_WEB_SERVER_TOOLS: readonly ServerTool[] = [
+  { type: 'deepseek_web_search' },
+  { type: 'deepseek_read_url' },
+]
+
+/** 服务端工具返回的引用。 */
+export interface UrlCitationAnnotation {
+  readonly type: 'url_citation'
+  readonly url_citation: {
+    readonly url: string
+    readonly title: string
+    readonly start_index: number
+    readonly end_index: number
+  }
+}
+
+/** 一次服务端工具调用；其余字段（尤其是 signature）必须原样保留并回传。 */
+export interface ServerToolCall extends Readonly<Record<string, unknown>> {
+  readonly index: number
+  readonly id: string
+  readonly type: string
+  readonly status: string
+  readonly signature?: string
+}
+
+/** 一步推理里的服务端工具调用集合。 */
+export interface ServerToolCallGroup extends Readonly<Record<string, unknown>> {
+  readonly index: number
+  readonly calls: readonly ServerToolCall[]
+  readonly reasoning_content?: string
+}
+
 /** 一条 assistant 消息。 */
 export interface AssistantMessage {
   readonly id: MessageId
   readonly role: 'assistant'
   readonly content: readonly AssistantContent[]
+  /** DeepSeek 内置联网工具的引用；下一轮请求必须原样回传。 */
+  readonly annotations?: readonly UrlCitationAnnotation[]
+  /** DeepSeek 内置联网工具调用；signature 原样回传才能保留读过的网页内容。 */
+  readonly serverToolCalls?: readonly ServerToolCallGroup[]
 }
 
 /** 一条工具结果消息；失败也作为正常消息回灌给模型。 */
@@ -111,6 +153,8 @@ export interface LlmCallConfig {
   readonly temperature?: number
   /** 单次响应的最大输出 token。 */
   readonly maxTokens?: number
+  /** 服务端内置工具声明；由 preset 注入，随每轮请求到达客户端。 */
+  readonly serverTools?: readonly ServerTool[]
 }
 
 /** 结构化失败事实，可原样写进会话日志。 */
@@ -288,6 +332,9 @@ interface WireMessage {
   content: string | null
   tool_calls?: WireToolCall[]
   tool_call_id?: string
+  /** DeepSeek 服务端工具的扩展字段，下一轮必须原样回传。 */
+  annotations?: readonly UrlCitationAnnotation[]
+  server_tool_calls?: readonly ServerToolCallGroup[]
 }
 
 /**
@@ -314,6 +361,8 @@ function toWireMessage(message: Message): WireMessage {
               function: { name: call.name, arguments: call.arguments },
             })),
           }),
+      ...(message.annotations === undefined ? {} : { annotations: message.annotations }),
+      ...(message.serverToolCalls === undefined ? {} : { server_tool_calls: message.serverToolCalls }),
     }
   }
   if (message.role === 'tool') {
@@ -345,6 +394,64 @@ function normalizeFinishReason(raw: unknown): ChatFinishReason {
       : raw === 'length'
         ? 'length'
         : 'unknown'
+}
+
+interface ServerFieldSink {
+  annotations?: readonly UrlCitationAnnotation[]
+  serverToolCalls?: readonly ServerToolCallGroup[]
+}
+
+/** 校验引用块；原始对象原样保留，避免丢失 DeepSeek 的附加字段。 */
+function parseAnnotations(raw: unknown): readonly UrlCitationAnnotation[] | undefined {
+  if (!Array.isArray(raw)) return undefined
+  const out: UrlCitationAnnotation[] = []
+  for (const item of raw) {
+    const record = asRecord(item, 'annotation')
+    if (record['type'] !== 'url_citation') continue
+    const citation = asRecord(record['url_citation'], 'annotation.url_citation')
+    if (
+      typeof citation['url'] !== 'string'
+      || typeof citation['title'] !== 'string'
+      || typeof citation['start_index'] !== 'number'
+      || typeof citation['end_index'] !== 'number'
+    ) continue
+    out.push(record as unknown as UrlCitationAnnotation)
+  }
+  return out.length === 0 ? undefined : out
+}
+
+/** 校验服务端工具调用；signature 等字段原样保留，下一轮要逐字回传。 */
+function parseServerToolCalls(raw: unknown): readonly ServerToolCallGroup[] | undefined {
+  if (!Array.isArray(raw)) return undefined
+  const out: ServerToolCallGroup[] = []
+  for (const item of raw) {
+    const record = asRecord(item, 'server_tool_call')
+    if (typeof record['index'] !== 'number' || !Array.isArray(record['calls'])) continue
+    const calls: ServerToolCall[] = []
+    for (const rawCall of record['calls']) {
+      const call = asRecord(rawCall, 'server_tool_call.call')
+      if (
+        typeof call['index'] !== 'number'
+        || typeof call['id'] !== 'string'
+        || typeof call['type'] !== 'string'
+        || typeof call['status'] !== 'string'
+      ) continue
+      calls.push(call as unknown as ServerToolCall)
+    }
+    if (calls.length === 0) continue
+    out.push({ ...record, calls } as unknown as ServerToolCallGroup)
+  }
+  return out.length === 0 ? undefined : out
+}
+
+/** 从响应里捕获服务端工具字段；流式时它们只在最终 chunk 出现一次。 */
+function captureServerFields(sink: ServerFieldSink, raw: unknown): void {
+  if (raw === null || typeof raw !== 'object') return
+  const record = raw as Record<string, unknown>
+  const annotations = parseAnnotations(record['annotations'])
+  if (annotations !== undefined) sink.annotations = annotations
+  const calls = parseServerToolCalls(record['server_tool_calls'])
+  if (calls !== undefined) sink.serverToolCalls = calls
 }
 
 /** 解析 `/chat/completions` 的 JSON 响应。 */
@@ -386,8 +493,17 @@ function parseChatResponse(payload: unknown): ChatResponse {
     ? message.reasoning_content
     : undefined
 
+  const serverFields: ServerFieldSink = {}
+  captureServerFields(serverFields, message)
+
   return {
-    message: { id: newMessageId('assistant'), role: 'assistant', content },
+    message: {
+      id: newMessageId('assistant'),
+      role: 'assistant',
+      content,
+      ...(serverFields.annotations === undefined ? {} : { annotations: serverFields.annotations }),
+      ...(serverFields.serverToolCalls === undefined ? {} : { serverToolCalls: serverFields.serverToolCalls }),
+    },
     finishReason,
     ...(usage === undefined ? {} : { usage }),
     ...(reasoning === undefined ? {} : { reasoning }),
@@ -413,6 +529,8 @@ export interface StreamState {
   tools: StreamToolAccumulator[]
   finishReason?: ChatFinishReason
   usage?: TokenUsage
+  annotations?: readonly UrlCitationAnnotation[]
+  serverToolCalls?: readonly ServerToolCallGroup[]
 }
 
 /** 创建一份空的流式状态。 */
@@ -463,6 +581,9 @@ export function applyStreamFrame(
   const choice = root.choices[0]
   if (typeof choice !== 'object' || choice === null || Array.isArray(choice)) return
   const rawChoice = choice as Record<string, unknown>
+  // 服务端工具的完整字段只在最终 chunk 出现一次，可能在 delta 或 message 上。
+  captureServerFields(state, rawChoice['delta'])
+  captureServerFields(state, rawChoice['message'])
   if (rawChoice.finish_reason !== undefined) {
     state.finishReason = normalizeFinishReason(rawChoice.finish_reason)
   }
@@ -516,7 +637,13 @@ export function finalizeStream(state: StreamState): ChatResponse {
     })
   }
   return {
-    message: { id: newMessageId('assistant'), role: 'assistant', content },
+    message: {
+      id: newMessageId('assistant'),
+      role: 'assistant',
+      content,
+      ...(state.annotations === undefined ? {} : { annotations: state.annotations }),
+      ...(state.serverToolCalls === undefined ? {} : { serverToolCalls: state.serverToolCalls }),
+    },
     finishReason: state.finishReason ?? 'unknown',
     ...(state.usage === undefined ? {} : { usage: state.usage }),
     ...(state.reasoning.length === 0 ? {} : { reasoning: state.reasoning }),
@@ -739,21 +866,20 @@ export class DeepSeekChatClient implements ChatClient {
           reasoningEmitted += 1
           request.onReasoning?.(text)
         }
+    const functionTools = request.tools?.map(tool => ({
+      type: 'function' as const,
+      function: {
+        name: tool.name,
+        description: tool.description,
+        parameters: tool.parameters,
+      },
+    })) ?? []
+    const serverTools = (request.config.serverTools ?? []).map(tool => ({ type: tool.type }))
+    const wireTools = [...functionTools, ...serverTools]
     const body: Record<string, unknown> = {
       model: request.config.model,
       messages: request.messages.map(toWireMessage),
-      ...(request.tools === undefined || request.tools.length === 0
-        ? {}
-        : {
-            tools: request.tools.map(tool => ({
-              type: 'function' as const,
-              function: {
-                name: tool.name,
-                description: tool.description,
-                parameters: tool.parameters,
-              },
-            })),
-          }),
+      ...(wireTools.length === 0 ? {} : { tools: wireTools }),
       ...(request.config.temperature === undefined ? {} : { temperature: request.config.temperature }),
       ...(request.config.maxTokens === undefined ? {} : { max_tokens: request.config.maxTokens }),
       ...(streaming

@@ -621,6 +621,8 @@ export async function runTui(config: TuiConfig): Promise<number> {
 
   // 分层布局：顶部动画卡片只写一次，问答从卡片下方起纯追加，原生回滚可看历史。
   const width = Math.max(20, stdout.columns || 80)
+  // 首帧与后续重绘都锚定第 1 行，避免启动日志后的首帧留下错位残片。
+  stdout.write('\x1b[H')
   stdout.write(`${renderDynamicWelcome(width, makeStatusInfo(), 0, null).map(line => paint(line)).join('\r\n')}\r\n\r\n`)
   pushNotice(
     [`agent-harness TUI · 会话 ${agent.id.slice(0, 8)} · 目录 ${process.cwd()}`, '滚轮 / Shift-PgUp 回看历史；/help 查看命令。'].join(

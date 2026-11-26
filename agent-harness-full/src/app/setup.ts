@@ -123,9 +123,13 @@ export function createAppAgent(options: { readonly preset?: string; readonly ses
     systemPrompt: composition.systemPrompt,
     config: {
       provider: 'deepseek',
-      model: activeModel,
+      // preset 指定的模型优先：内置联网工具只在 deepseek-flash 上可用。
+      model: composition.model ?? activeModel,
       ...(activeTemperature === undefined ? {} : { temperature: activeTemperature }),
       ...(activeMaxTokens === undefined ? {} : { maxTokens: activeMaxTokens }),
+      ...(composition.serverTools === undefined || composition.serverTools.length === 0
+        ? {}
+        : { serverTools: composition.serverTools }),
       preset: composition.presetId,
     },
     scope: composition.scope,

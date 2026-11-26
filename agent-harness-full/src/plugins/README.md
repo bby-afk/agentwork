@@ -39,6 +39,12 @@
   `preset?: string`），不新增事件类型——核心的 `KNOWN_SESSION_EVENT_TYPES` 是封闭
   集合，凭空造类型会让 `Session.restore` / `fork` 拒绝重建会话。
 
+`PresetDefinition` 还可以声明 `model` 与 `serverTools`（不产生本地工具）：`deepseek-web` 用它
+强制 `deepseek-flash` 并开启 DeepSeek 服务端内置 `deepseek_web_search` / `deepseek_read_url`。
+两项随 `PresetComposition` 进入 `Agent.config`，再进入每轮 `request/header`，因此恢复会话后
+仍生效；preset 指定的模型优先级高于全局 `--model` / `DEEPSEEK_MODEL`。内置工具的调用与
+签名由服务端处理，这一条 preset 不挂任何本地工具，避免服务端工具消息后跟 `tool` 角色导致 400。
+
 ## 约定
 
 - 一个插件一个目录，入口文件为 `index.ts`，向外暴露 `createXxx(config)` 工厂而不是

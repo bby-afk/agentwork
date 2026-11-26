@@ -6,6 +6,7 @@
  * 这样"这个 Agent 能看见什么"是数据，不是装配代码里的分支。
  */
 
+import type { ServerTool } from '../../core/llm/index.ts'
 import type { Scope } from '../../core/scope/index.ts'
 import type { ToolDefinition, ToolPermission } from '../../core/tools/index.ts'
 
@@ -46,6 +47,10 @@ export interface PresetDefinition {
   readonly description?: string
   /** 列表排序，越小越靠前，省略时排最后。 */
   readonly order?: number
+  /** 这个 preset 指定的模型；存在时覆盖全局默认与命令行模型。 */
+  readonly model?: string
+  /** 服务端内置工具声明；调用在服务端完成，不产生本地工具。 */
+  readonly serverTools?: readonly ServerTool[]
   /** 能力清单。 */
   readonly plugins: readonly PresetPluginRow[]
 }
@@ -97,4 +102,6 @@ export interface PresetComposition {
   readonly systemPrompt: string
   readonly permissions: readonly ToolPermission[]
   readonly rows: readonly CompositionRow[]
+  readonly model?: string
+  readonly serverTools?: readonly ServerTool[]
 }
