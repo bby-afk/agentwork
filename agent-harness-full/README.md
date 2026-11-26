@@ -44,7 +44,7 @@
 ```sh
 npm install                   # 只有 typescript 与 @types/node，运行时零依赖
 cp .env.example .env          # 填 DEEPSEEK_API_KEY；不填也能跑下面的 --mock
-npm run typecheck && npm test # 118 个用例，全部离线
+npm run typecheck && npm test # 165 个用例，全部离线
 npm run chat -- --mock        # 无 Key、无网络，跑通「请求→工具→回灌→回复」
 ```
 
