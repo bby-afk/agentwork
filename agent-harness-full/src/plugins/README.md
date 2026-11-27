@@ -9,7 +9,7 @@
 | 目录 | 出口 | 说明 |
 | --- | --- | --- |
 | `filesystem/` | `createFilesystemTools(config)` | `list_dir` / `read_file` / `write_file`。路径一律解析并限制在 `root` 内；`read`、`write` 两个开关决定给不给读、给不给写，`outputLimit` 限制单次输出字符数。 |
-| `websearch/` | `createWebSearchTool(config)`、`createFetchPageTool(config)` | 联网搜索 `web-search` 与抓正文 `fetch_page`，权限都是 `network`。默认解析 `cn.bing.com` 的结果页（免 Key），`provider: 'tavily'` 或检测到 `TAVILY_API_KEY` 时改走 Tavily。国内网络下 DuckDuckGo / Brave 不可达，故不作候选源。 |
+| `websearch/` | `createWebSearchTool(config)`、`createFetchPageTool(config)` | 联网搜索 `web-search` 与抓正文 `fetch_page`，权限都是 `network`。两者分别调用 DeepSeek 官方 `POST /v1/tools/search` 与 `POST /v1/tools/fetch`：搜索返回标题、链接与摘要，抓取返回 Markdown 正文。鉴权优先用 `DEEPSEEK_WEB_API_KEY`，未设置时回退 `DEEPSEEK_API_KEY`；基址可用 `DEEPSEEK_BASE_URL` 覆盖。`provider` 目前只支持 `deepseek`。 |
 | `crawler/` | `createCrawlerTools(config)`、`resolveCrawlerDb(config, exists)` | `crawl_status` / `search_series`：读 `npm run crawl` 落库的短剧元数据。权限是 `filesystem-read`，以 `readOnly` 打开 SQLite（不建表、不写库、不联网）；库位置按 `dbPath` > `data/hongguo.sqlite` > `share/sample.sqlite` 决定，只有走默认位置且它不存在时才用示例库并在结果里标注「非全量」。清单里的 `/player/` 地址只当元数据展示，persona 明确禁止把它交给 `fetch_page`。 |
 | `subagent/` | `createSubagentTool(config)`、`setSubagentFactory()` | `subagent`：把子任务交给入口层注入的子 Agent 工厂，权限是 `subagent`。子 Agent 固定用 `research`（不含本工具），不会递归委派。 |
 | `preset/` | `createPresetRegistry()`、`PresetRegistry`、`loadPresetFiles()` | 能力集合的声明、装配与磁盘加载，见下节。 |

@@ -3,10 +3,10 @@
  * TUI 入口：全屏终端里的 agent。
  *
  * 用法：
- *   npm run tui              真实 DeepSeek 模型，Key 取自 .env
- *   npm run tui -- --mock    无 Key 环境用脚本客户端跑通渲染链路
- *   npm run tui -- --preset research   只用某个 preset 的能力集合启动
- *   npm run tui -- --theme light       换配色（dark / light / mono），进界面后 /theme 也能换
+ *   npm start              真实 DeepSeek 模型，Key 取自 .env
+ *   npm start -- --mock    无 Key 环境用脚本客户端跑通渲染链路
+ *   npm start -- --preset research   只用某个 preset 的能力集合启动
+ *   npm start -- --theme light       换配色（dark / light / mono），进界面后 /theme 也能换
  *
  * 与 `npm run chat` 共用 src/app/setup.ts 装配的 preset，只是换了一层皮。
  */
@@ -57,7 +57,7 @@ async function main(): Promise<number> {
     return 1
   }
   if (!mock && (process.env['DEEPSEEK_API_KEY'] ?? '').trim().length === 0) {
-    console.error('未设置 DEEPSEEK_API_KEY。请在 .env 写入 Key，或用 `npm run tui -- --mock` 离线跑通渲染链路。')
+    console.error('未设置 DEEPSEEK_API_KEY。请在 .env 写入 Key，或用 `npm start -- --mock` 离线跑通渲染链路。')
     return 1
   }
 
@@ -77,6 +77,7 @@ async function main(): Promise<number> {
     makeClient: input => real ?? createMockClient(input),
     presets: { registry: presets(), switchTo: switchAppPreset, restart: restartAppAgent },
     agent,
+    splash: true,
   })
 }
 

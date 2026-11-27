@@ -1,4 +1,6 @@
-# agent-harness
+# honeydew chicken frame
+
+> 界面品牌为 **honeydew chicken frame**；包名、仓库路径和命令仍是 `agent-harness`。
 
 最小可运行的 agent harness：事件溯源会话、Agent、ReAct 循环、工具注册表与 DeepSeek 适配层，
 外加一层声明式的能力集合（preset）和两个前端（命令行与全屏 TUI）。
@@ -27,7 +29,7 @@
 | [`src/core/tools`](src/core/tools/) | 工具契约、注册表与单次执行 |
 | [`src/plugins/preset`](src/plugins/preset/) | 能力集合的声明、装配、代际保留与会话绑定 |
 | [`src/plugins/filesystem`](src/plugins/filesystem/) | `list_dir` / `read_file` / `write_file`，路径限制在工作目录内 |
-| [`src/plugins/websearch`](src/plugins/websearch/) | `web-search`（Bing / Tavily）与 `fetch_page` |
+| [`src/plugins/websearch`](src/plugins/websearch/) | `web-search` 与 `fetch_page`，调用 DeepSeek 官方 Search / Fetch 接口 |
 | [`src/plugins/crawler`](src/plugins/crawler/) | `crawl_status` / `search_series`：只读抓取库里的短剧元数据 |
 | [`src/app/setup.ts`](src/app/setup.ts) | 应用装配：取注册表、按 preset 造 Agent、切换与重开 |
 | [`src/utils`](src/utils/) | 通用工具预留目录（当前为空） |
@@ -48,27 +50,28 @@
 ```sh
 npm install                   # 只有 typescript 与 @types/node，运行时零依赖
 cp .env.example .env          # 填 DEEPSEEK_API_KEY；不填也能跑下面的 --mock
-npm run typecheck && npm test # 208 个用例，全部离线
-npm run chat -- --mock        # 无 Key、无网络，跑通「请求→工具→回灌→回复」
+npm run typecheck && npm test # 218 个用例，全部离线
+npm start -- --mock           # 无 Key、无网络，直接进 TUI 跑通整条链路
 ```
 
 到这里主链路已经通了。想再看两块：
 
 ```sh
-npm run chat                  # 真实 DeepSeek，Key 从 .env 读
-npm run tui                   # 同一个内核的分层终端界面
+npm start                     # 默认入口：直接进 TUI，Key 从 .env 读
+npm run chat                  # 同一内核的命令行版，供管道与非交互环境使用
 ```
 
 ### Node 版本不用自己操心
 
-内核要求 Node ≥ 22.18（直接运行 `.ts` 源码 + 用到 `node:sqlite`）。`chat` / `tui` /
+内核要求 Node ≥ 22.18（直接运行 `.ts` 源码 + 用到 `node:sqlite`）。`start` / `chat` /
 `crawl` / `test` 都经 `scripts/run-with-node22.mjs` 启动：如果你的 Node 已经够新就直接跑，
 不够新会自动用 `npx` 拉一份本地 Node 22.18，只首次需要联网。想提前准备好可以跑
 `npm run setup`。离线或 CI 环境用 `NODE22_PATH=/path/to/node npm run chat` 指向现成的
 Node 22+ 即可。
 
 - **联网搜索**：`npm run chat -- --preset research`，问「最近有什么科技新闻」，
-  它会先 `web-search` 再 `fetch_page`。默认解析 Bing 结果页，不需要任何 Key。
+  它会先 `web-search` 再 `fetch_page`。两个工具都调用 DeepSeek 官方 Search / Fetch 接口，
+  需要 `.env` 里的 `DEEPSEEK_WEB_API_KEY`（未设置时回退 `DEEPSEEK_API_KEY`）。
 - **爬虫工具**：仓库带了一份示例库 `share/sample.sqlite`（20 部剧、3526 条集数清单），
   clone 下来不用先爬就能问「库里有多少部剧」。自己跑过 `npm run crawl` 生成
   `data/hongguo.sqlite` 后会自动改读它，示例库随即让位。全量约 2800 部、四十多分钟，
@@ -77,37 +80,43 @@ Node 22+ 即可。
 ## 跑起来
 
 ```sh
-npm run chat                    # 真实 DeepSeek，Key 取自 .env 的 DEEPSEEK_API_KEY
-npm run chat -- --mock          # 无 Key 时用脚本客户端跑通「请求→工具→回灌→回复」
-npm run chat -- --preset minimal  # 只给只读文件工具，不给联网
-npm run tui                     # TUI 版分层界面，同一个会话内核换一层皮
-npm run tui -- --mock --preset research
-npm run tui -- --theme light    # 白底终端用 light，没真彩色就用 mono
+npm start                       # 默认入口：TUI，Key 取自 .env 的 DEEPSEEK_API_KEY
+npm start -- --mock             # 无 Key 时进 TUI，用脚本客户端跑通整条链路
+npm start -- --preset minimal   # 只给只读文件工具，不给联网
+npm start -- --preset research --theme light  # 联网调研 + 浅色主题
+npm run chat                    # 命令行版，适合管道与非交互环境
+npm run chat -- --mock          # 命令行版的离线冒烟
 npm run chat -- --preset deepseek-web  # DeepSeek 服务端内置联网（强制 deepseek-flash）
 npm run chat -- --model deepseek-reasoner --temperature 0.2 --max-tokens 4096
 ```
 
-`--model` / `--temperature`（0–2）/ `--max-tokens` 对 `chat` 与 `tui` 都有效，也可在 `.env` 里设
-`DEEPSEEK_MODEL`；命令行参数优先。采样参数会写进 `request/header`，所以恢复会话后仍用同一套配置。
+`--model` / `--temperature`（0–2）/ `--max-tokens` 对 `start`（TUI）与 `chat` 都有效，也可在 `.env` 里设
+`DEEPSEEK_MODEL`；命令行参数优先。`--temperature` 缺省为 `0.3`（比服务端默认更稳，适合事实/代码问答）。
+采样参数会写进 `request/header`，所以恢复会话后仍用同一套配置。
 
-两个前端都采用**分层布局**，顶部卡片原地重绘、不写换行，问答从卡片下方**纯追加**输出，
-因此可用终端原生回滚（滚轮 / Shift-PgUp）查看完整历史。代价是回滚画面最上面几行会被卡片盖住；
-TUI 不用备用屏，也不做应用内滚动。
+TUI 启动时先在备用屏里放一屏**街机厅启动页**（机器人、星空、远景楼群、HUD），
+回车/ESC 进入工作区；工作区顶部是 18 行**指挥舱大卡**（左侧 7 行机器人场景，右侧 preset / 模型 /
+工具 / 主题 / 会话 / 目录），**第一次提交后自动折叠成 6 行紧凑卡**。工作区问答纯追加，
+可用终端原生回滚（滚轮 / Shift-PgUp）查看完整历史。CLI 仍用单栏完整卡，不做启动页。
 
-- **TUI 卡片压到 6 行**（`src/tui/animation.ts` 的 `renderCompactWelcome`）：标题带 `LV N`，
-  中间 3 行是机器人闯关：地面障碍逼近才起跳（底行空出让障碍从脚下过），
-  高处横梁逼近才下蹲（顶行空出让横梁过），与主场景同一套判定；底下两行是 preset/模型/工具/主题与按键提示；
-  发送消息时播放一次 `✦ CLEAR!`。回答只留一条 `── agent ──` 分界线（代码块仍有自己的框），
-  末尾附 `耗时 · ↑输入 ↓输出 tok` 页脚，数据取自事件日志；工具执行中在底部行显示「调用中 X」，
-  完成后追加一行 `▶ 工具名 · 耗时`。↑/↓ 翻阅最近 100 条输入（命令也记录），
-  底部行还会在模型输出推理时显示思考指示。
-- **CLI 仍是 16 行完整卡**（`renderDynamicWelcome`），首屏机器人闯关场景 + 运行信息 + 按键提示，
-  一直循环；管道或 `NO_COLOR` 下只打印一次静态卡，没有任何 ANSI 转义或动画字形。
-  CLI 没有 `--theme`，用默认深色主题。
+- **字标**：5 行 `HONEYDEW` 方块字 + `CHICKEN FRAME` 薄荷副标；每 3 秒有一道 honeydew
+  流光从左扫到右，启动页和指挥舱共用同一套字标。
+- **指挥舱**（`src/tui/hero.ts` 的 `renderCockpitWelcome`）：宽 ≥ 80 且高 ≥ 24 时启用双栏；
+  窄终端退回 CLI 同款单栏完整卡，再窄退回 6 行紧凑卡。
+- **紧凑卡**（`src/tui/animation.ts` 的 `renderCompactWelcome`）：标题带 `LV N`，中间 3 行是
+  机器人闯关，底下两行是 preset/模型/工具/主题与按键提示；发送消息时播放一次 `✦ CLEAR!`。
+- **3 行输入框**（`src/tui/composer.ts` 的 `renderComposer`）：顶栏是 honeydew chicken frame 品牌、preset、模型、
+  状态与 token 用量；中行是提示符和输入文本（长文本按光标横向滚动）；底栏是快捷键、待处理队列，
+  思考中自动换成思考流摘要，回答生成时实时预览回答增量（定稿后正式回答进回滚）。输入框聚焦时品牌和提示符一起点亮。
+- 回答只留一条 `── agent ──` 分界线（代码块仍有自己的框），末尾附 `耗时 · ↑输入 ↓输出 tok` 页脚；
+  工具执行中在输入框状态显示「调用中 X」，完成后追加一行 `▶ 工具名 · 耗时`。
+- ↑/↓ 翻阅最近 100 条输入（命令也记录），输入框底栏还会在模型输出推理时显示思考指示。
+- **CLI 完整卡**（`renderDynamicWelcome`）保留给 `npm run chat` 与单栏回退；管道或 `NO_COLOR` 下
+  只打印一次静态卡，没有任何 ANSI 转义或动画字形。CLI 没有 `--theme`，用默认深色主题。
 
 ### TUI 主题
 
-用 `npm run tui -- --theme <名>` 在启动时指定，或进界面后用 `/theme <名>` 切换（下一帧生效，
+用 `npm start -- --theme <名>` 在启动时指定，或进界面后用 `/theme <名>` 切换（下一帧生效，
 不重开会话）；`/theme list` 查看名册。
 
 | 主题 | 底色 | 说明 |
@@ -132,7 +141,8 @@ TUI 不用备用屏，也不做应用内滚动。
 原始事件不删，`/events` 仍可查。
 
 对话默认只显示你的问题和 agent 的回答，`web-search` / `fetch_page` / 抓取库查询等工具过程不出现在对话里；
-工具照常执行、答案不受影响，过程被完整记录在事件日志中，排查时用 `/events` 查看。
+工具照常执行、答案不受影响，过程被完整记录在事件日志中，排查时用 `/events` 查看。联网查证过的回答末尾会
+附一行「来源」链接，方便核对出处。
 
 ## 当库用
 
@@ -177,8 +187,15 @@ console.log(agent.session.events())
 `deepseek-web`（DeepSeek 服务端内置搜索/读链接，模型 `deepseek-flash`，不挂本地联网工具）。
 前两条联网 preset 的 persona 都要求**先 web-search / fetch_page 联网查证**，本地抓取库只作离线兜底或交叉核对，不再优先查。
 
+`chat` 是一条「按需联网」的 preset（示例见 `.agent-harness/presets/chat.json`），能力与 `standard`
+相同，但 persona 把联网从默认行为翻成例外：默认直接回答，只有用户明确要最新信息、问题涉及时效性、
+或确实不知道答案时才查。两条规则让它兼顾快与准：
+
+- **硬触发**：出现「今天、最新、现在、最近、实时、价格、版本、新闻、天气、比分、排名」等关键词时必须联网查证、不许直接答；
+- **先答后标注**：可能过时但非时效的问题直接答，末尾补「如需最新数据我可以联网核实」，把联网与否交给用户。
+
 `deepseek-web` 用 `npm run chat -- --preset deepseek-web` 启动：搜索与读网页都在 DeepSeek 服务端完成，
-不需要 Bing/Tavily 或额外 Key；使用这个 preset 时**强制模型 `deepseek-flash`**，`--model` /
+不需要本地搜索源或额外的联网 Key；使用这个 preset 时**强制模型 `deepseek-flash`**，`--model` /
 `DEEPSEEK_MODEL` 对模型的覆盖会被忽略（温度、maxTokens 仍生效）。响应里的引用和读链接
 `signature` 会随会话日志原样回传，下一轮才能继续用已读网页；但上下文压缩会遮蔽旧消息，
 很长的对话仍可能丢掉较早的 `signature`。内置工具调用单独计费，且由服务端决定是否搜索。

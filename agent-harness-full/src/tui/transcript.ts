@@ -13,6 +13,7 @@
 
 import { messageText, type TokenUsage } from '../core/llm/index.ts'
 import type { SessionEvent } from '../core/session/index.ts'
+import { fetchPageUrl, urlsIn } from '../utils/sources.ts'
 
 /** 屏幕上的一个条目。 */
 export type TuiEntry =
@@ -24,6 +25,8 @@ export type TuiEntry =
       readonly elapsedMs?: number
       /** 本次响应消耗的 token，取自事件 payload。 */
       readonly usage?: TokenUsage
+      /** 本轮用到的联网来源 URL（去重保序），供回答末尾脚注展示。 */
+      readonly sources?: readonly string[]
     }
   | {
       readonly kind: 'tool'
@@ -73,6 +76,8 @@ export class TranscriptProjector {
   private readonly callStart = new Map<string, number>()
   /** turn → 起始时间，用于回答耗时。 */
   private readonly turnStart = new Map<number, number>()
+  /** turn → 该轮用到的来源 URL（去重保序），回答定稿时随条目一起带出。 */
+  private readonly turnSources = new Map<number, string[]>()
   private liveToolCallId: string | null = null
   private readonly showTools: boolean
   private readonly showToolActivity: boolean
@@ -87,6 +92,13 @@ export class TranscriptProjector {
     return this.liveToolCallId === null ? null : (this.callNames.get(this.liveToolCallId) ?? null)
   }
 
+  /** 把一条来源 URL 记到当前轮次（去重保序）。 */
+  private addSource(turn: number, url: string): void {
+    const list = this.turnSources.get(turn) ?? []
+    if (!list.includes(url)) list.push(url)
+    this.turnSources.set(turn, list)
+  }
+
   /**
    * 消费一批按序号排列的新事件。
    * @param events - 自上次调用以来新增的事件。
@@ -96,10 +108,12 @@ export class TranscriptProjector {
       switch (event.type) {
         case 'turn/start': {
           this.turnStart.set(event.data.turn, event.time)
+          this.turnSources.set(event.data.turn, [])
           break
         }
         case 'turn/end': {
           this.turnStart.delete(event.data.turn)
+          this.turnSources.delete(event.data.turn)
           this.liveToolCallId = null
           break
         }
@@ -116,11 +130,13 @@ export class TranscriptProjector {
           if (joined.length > 0) {
             const started = this.turnStart.get(event.data.turn)
             const usage = event.data.usage
+            const sources = this.turnSources.get(event.data.turn)
             this.items.push({
               kind: 'answer',
               text: joined,
               ...(started === undefined ? {} : { elapsedMs: Math.max(0, event.time - started) }),
               ...(usage === undefined ? {} : { usage }),
+              ...(sources === undefined || sources.length === 0 ? {} : { sources }),
             })
           }
           break
@@ -129,6 +145,10 @@ export class TranscriptProjector {
           this.callNames.set(event.data.callId, event.data.name)
           this.callStart.set(event.data.callId, event.time)
           this.liveToolCallId = event.data.callId
+          if (event.data.name === 'fetch_page') {
+            const url = fetchPageUrl(event.data.arguments)
+            if (url !== undefined) this.addSource(event.data.turn, url)
+          }
           if (!this.showTools) break
           this.openTools.set(event.data.callId, this.items.length)
           this.items.push({
@@ -147,6 +167,9 @@ export class TranscriptProjector {
           const callId = event.data.message.toolCallId
           if (this.liveToolCallId === callId) this.liveToolCallId = null
           const name = this.callNames.get(callId) ?? 'tool'
+          if (name === 'web-search') {
+            for (const url of urlsIn(messageText(event.data.message))) this.addSource(event.data.turn, url)
+          }
           const started = this.callStart.get(callId) ?? event.time
           this.callNames.delete(callId)
           this.callStart.delete(callId)
@@ -221,6 +244,7 @@ export class TranscriptProjector {
     this.callNames.clear()
     this.callStart.clear()
     this.turnStart.clear()
+    this.turnSources.clear()
     this.liveToolCallId = null
   }
 }

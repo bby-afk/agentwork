@@ -199,7 +199,7 @@ test('renderWelcome：欢迎卡内容齐全，边框完整且宽度自适应', (
   const lines = rows.map(row => row.map(part => part.text).join(''))
   const raw = lines.join('\n')
   for (const text of [
-    'agent-harness', '事件溯源 agent', '运行信息', '按键',
+    'honeydew chicken frame', '事件溯源 agent', '运行信息', '按键',
     'standard', 'deepseek/deepseek-chat', '24 个', 'dark', 'Ctrl+C 退出',
   ]) {
     assert.ok(raw.includes(text), `欢迎卡缺少 ${text}`)
@@ -207,17 +207,17 @@ test('renderWelcome：欢迎卡内容齐全，边框完整且宽度自适应', (
   assert.ok(lines[0]?.startsWith('╭'))
   assert.ok(lines.at(-1)?.startsWith('╰'))
   for (const row of rows) assert.ok(segmentWidth(row) <= 60)
-  assert.ok(rows.some(row => paint(row).includes(theme.accent)))
+  assert.ok(rows.some(row => paint(row).includes(theme.brand)))
 })
 
 test('renderLogo：窄屏退回单行标题，宽屏返回艺术字', () => {
-  assert.deepEqual(renderLogo(20), ['◆  agent-harness'])
-  assert.deepEqual(renderLogo(LOGO_MIN_WIDTH - 1), ['◆  agent-harness'])
+  assert.deepEqual(renderLogo(20), ['◆  honeydew'])
+  assert.deepEqual(renderLogo(LOGO_MIN_WIDTH - 1), ['◆  honeydew chicken frame'])
   assert.deepEqual(renderLogo(LOGO_MIN_WIDTH), [...WELCOME_LOGO])
   assert.equal(renderLogo(60).length, WELCOME_LOGO.length)
   for (const line of WELCOME_LOGO) assert.ok(textWidth(line) <= LOGO_MIN_WIDTH - 4)
   const narrow = renderWelcome(24, welcomeInfo).map(row => row.map(part => part.text).join('')).join('\n')
-  assert.ok(narrow.includes('◆  agent-harness'))
+  assert.ok(narrow.includes('◆  honeydew'))
 })
 
 test('renderWelcome：超长字段与窄终端绝不越界，超出部分用省略号', () => {
@@ -327,7 +327,7 @@ test('TranscriptProjector：tool/call 先行成运行中，tool/result 补齐耗
         toolCallId: 'c1',
         isError: false,
         source: { kind: 'tool', callId: 'c1' },
-        content: [{ type: 'text', text: '来源=bing，命中 3 条：\n1. DeepSeek-V4.1-Flash' }],
+        content: [{ type: 'text', text: '来源=deepseek，命中 3 条：\n1. DeepSeek-V4.1-Flash' }],
       },
     }),
   ])

@@ -30,6 +30,12 @@ export interface Theme {
   readonly error: string
   /** 品牌与焦点元素（banner、提示符、选中项）。 */
   readonly accent: string
+  /** 品牌字标与启动页标题；深色主题用 honeydew，浅色主题用深薄荷。 */
+  readonly brand: string
+  /** 流光扫过字标时的高亮色。 */
+  readonly brandGlow: string
+  /** 品牌外框与次级品牌文字用的薄荷色。 */
+  readonly brandSoft: string
   /** 卡片、分隔线与边框。 */
   readonly border: string
   /** 思考动画的旋转指示。 */
@@ -65,6 +71,9 @@ export const themes = {
     statusFg: '\x1b[37m',
     error: '\x1b[31m',
     accent: '\x1b[1;36m',
+    brand: '\x1b[1;38;2;240;255;240m',
+    brandGlow: '\x1b[1;38;2;255;255;255m',
+    brandSoft: '\x1b[38;2;111;174;149m',
     border: '\x1b[38;2;90;100;120m',
     thinking: '\x1b[1;33m',
     success: '\x1b[32m',
@@ -86,6 +95,9 @@ export const themes = {
     statusFg: '\x1b[38;2;40;40;40m',
     error: '\x1b[1;31m',
     accent: '\x1b[1;34m',
+    brand: '\x1b[1;38;2;30;90;70m',
+    brandGlow: '\x1b[1;38;2;70;190;140m',
+    brandSoft: '\x1b[38;2;70;130;105m',
     border: '\x1b[38;2;140;140;150m',
     thinking: '\x1b[38;2;150;100;0m',
     success: '\x1b[0;32m',
@@ -107,6 +119,9 @@ export const themes = {
     statusFg: '',
     error: '\x1b[1;4m',
     accent: '\x1b[1m',
+    brand: '\x1b[1m',
+    brandGlow: '\x1b[1;7m',
+    brandSoft: '\x1b[2m',
     border: '\x1b[2m',
     thinking: '\x1b[3m',
     success: '\x1b[1m',
@@ -128,6 +143,9 @@ export const themes = {
     statusFg: '\x1b[38;2;216;222;233m',
     error: '\x1b[1;38;2;191;97;106m',
     accent: '\x1b[1;38;2;136;192;208m',
+    brand: '\x1b[1;38;2;240;255;240m',
+    brandGlow: '\x1b[1;38;2;255;255;255m',
+    brandSoft: '\x1b[38;2;111;174;149m',
     border: '\x1b[38;2;76;86;106m',
     thinking: '\x1b[38;2;208;135;112m',
     success: '\x1b[38;2;163;190;140m',
@@ -149,6 +167,9 @@ export const themes = {
     statusFg: '\x1b[38;2;248;248;242m',
     error: '\x1b[1;38;2;255;85;85m',
     accent: '\x1b[1;38;2;255;121;198m',
+    brand: '\x1b[1;38;2;240;255;240m',
+    brandGlow: '\x1b[1;38;2;255;255;255m',
+    brandSoft: '\x1b[38;2;111;174;149m',
     border: '\x1b[38;2;98;114;164m',
     thinking: '\x1b[38;2;189;147;249m',
     success: '\x1b[38;2;80;250;123m',
@@ -170,6 +191,9 @@ export const themes = {
     statusFg: '\x1b[38;2;147;161;161m',
     error: '\x1b[1;38;2;220;50;47m',
     accent: '\x1b[1;38;2;42;161;152m',
+    brand: '\x1b[1;38;2;240;255;240m',
+    brandGlow: '\x1b[1;38;2;255;255;255m',
+    brandSoft: '\x1b[38;2;111;174;149m',
     border: '\x1b[38;2;88;110;117m',
     thinking: '\x1b[38;2;211;54;130m',
     success: '\x1b[38;2;133;153;0m',
@@ -191,6 +215,9 @@ export const themes = {
     statusFg: '\x1b[38;2;31;35;40m',
     error: '\x1b[1;38;2;207;34;46m',
     accent: '\x1b[1;38;2;9;105;218m',
+    brand: '\x1b[1;38;2;25;80;60m',
+    brandGlow: '\x1b[1;38;2;70;190;140m',
+    brandSoft: '\x1b[38;2;70;130;105m',
     border: '\x1b[38;2;175;184;193m',
     thinking: '\x1b[38;2;154;70;20m',
     success: '\x1b[38;2;26;127;55m',

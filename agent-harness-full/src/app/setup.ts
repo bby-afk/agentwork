@@ -23,6 +23,9 @@ export const ROOT = process.cwd()
 /** 默认对话模型名。 */
 export const MODEL = 'deepseek-chat'
 
+/** 默认采样温度：事实/代码类问答更稳，避免服务端默认值偏高带来的漂移；`--temperature` 可覆盖。 */
+export const DEFAULT_TEMPERATURE = 0.3
+
 /** 未指定时使用的 preset。 */
 export const DEFAULT_PRESET = 'standard'
 
@@ -45,7 +48,7 @@ setSubagentFactory(async ({ question, client, signal, maxRounds }) => {
 })
 
 let activeModel = process.env['DEEPSEEK_MODEL']?.trim() || MODEL
-let activeTemperature: number | undefined
+let activeTemperature: number | undefined = DEFAULT_TEMPERATURE
 let activeMaxTokens: number | undefined
 let registry: PresetRegistry | null = null
 
@@ -57,7 +60,7 @@ export function configureAppModel(options: AppModelOptions = {}): void {
   const model = (options.model ?? process.env['DEEPSEEK_MODEL']?.trim()) || MODEL
   if (model.trim().length === 0) throw new Error('模型名不能为空')
   activeModel = model
-  activeTemperature = options.temperature
+  activeTemperature = options.temperature ?? DEFAULT_TEMPERATURE
   activeMaxTokens = options.maxTokens
   registry = null
 }

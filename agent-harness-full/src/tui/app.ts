@@ -22,19 +22,26 @@ import {
   theme,
   themeNames,
   themeRoster,
-  textWidth,
   type Segment,
 } from './ansi.ts'
 import { renderAnswerBox } from './answer-box.ts'
-import type { WelcomeInfo } from './welcome.ts'
+import { BRAND, type WelcomeInfo } from './welcome.ts'
 import {
   BURST_TICKS,
   renderCardScript,
   renderCompactWelcome,
-  renderLiveLineScript,
+  renderDynamicWelcome,
 } from './animation.ts'
+import { renderComposer, renderComposerInitial, renderComposerScript } from './composer.ts'
+import {
+  ARCADE_MIN_HEIGHT,
+  ARCADE_MIN_WIDTH,
+  COCKPIT_MIN_HEIGHT,
+  COCKPIT_MIN_WIDTH,
+  renderArcadeSplash,
+  renderCockpitWelcome,
+} from './hero.ts'
 import { TranscriptProjector, toolElapsed, type TuiEntry } from './transcript.ts'
-import { renderThinkingLine } from './thinking.ts'
 
 /** TUI 用到的 preset 操作，由 setup 提供实现。 */
 export interface TuiPresets {
@@ -55,7 +62,18 @@ export interface TuiConfig {
   readonly presets: TuiPresets
   /** 初始 Agent。 */
   readonly agent: Agent
+  /**
+   * 是否显示启动街机厅。默认关闭，方便单测直接进入分层工作区；
+   * 真实入口 src/tui/main.ts 会打开它。
+   */
+  readonly splash?: boolean
 }
+
+/** 顶部欢迎卡形态：指挥舱 / CLI 同款完整卡 / 6 行紧凑卡。 */
+type CardMode = 'hero' | 'full' | 'compact'
+
+/** 启动页结果：跳过 / 已进入 / 用户取消。 */
+type SplashResult = 'skipped' | 'started' | 'aborted'
 
 /** 解析后的按键。 */
 export type Key =
@@ -80,8 +98,6 @@ export type Key =
         | 'ctrl-u'
         | 'ignore'
     }
-
-const SPINNER = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'] as const
 
 const CSI_KEYS: Record<string, Exclude<Key['name'], 'text'>> = {
   A: 'up',
@@ -230,6 +246,12 @@ export function entryLines(entries: readonly TuiEntry[], width: number, now: num
     }
     if (entry.kind === 'answer') {
       for (const line of renderAnswerBox(entry.text, width, 'agent', answerMeta(entry))) rows.push(paint(line))
+      if (entry.sources !== undefined && entry.sources.length > 0) {
+        rows.push(paint([seg('  来源 ', theme.meta)]))
+        for (const url of entry.sources) {
+          rows.push(paint(clipSegments([seg('  · ', theme.meta), seg(url, theme.link)], width)))
+        }
+      }
       rows.push('')
       continue
     }
@@ -277,6 +299,12 @@ export async function runTui(config: TuiConfig): Promise<number> {
   let animTick = 0
   let burstAtTick: number | null = null
   let animTimer: ReturnType<typeof setInterval> | null = null
+  /** 顶部卡片形态；真实入口从指挥舱开始，单测默认紧凑卡。 */
+  let cardMode: CardMode = chooseCardMode()
+  /** 底部 3 行输入框是否已经画在屏幕上；重新切屏/清屏后为 false。 */
+  let composerDrawn = false
+  /** 整个会话累计 token，用于输入框顶栏。 */
+  let usage = { inputTokens: 0, outputTokens: 0 }
   /** 输入历史：↑/↓ 翻阅，命令也记录，上限 100 条。 */
   const history: string[] = []
   const HISTORY_LIMIT = 100
@@ -285,7 +313,23 @@ export async function runTui(config: TuiConfig): Promise<number> {
   /** 本轮思考流：只显示在底部行，不进会话事件。 */
   let thinkingText = ''
   let thinkingStartedAt = 0
+  /** 回答流式增量：底栏实时预览，定稿后清空。 */
+  let streamingText = ''
   const decoder = new TextDecoder()
+
+  /** 把 assistant/message 上报的 usage 累加进顶栏。 */
+  function addUsage(events: readonly SessionEvent[]): void {
+    for (const event of events) {
+      if (event.type !== 'assistant/message') continue
+      const used = event.data.usage
+      if (used === undefined) continue
+      usage = {
+        inputTokens: usage.inputTokens + used.inputTokens,
+        outputTokens: usage.outputTokens + used.outputTokens,
+      }
+    }
+  }
+  addUsage(agent.session.events())
 
   const inputText = (): string => chars.join('')
   const setInput = (value: string): void => {
@@ -310,6 +354,8 @@ export async function runTui(config: TuiConfig): Promise<number> {
       if (history[history.length - 1] !== input) history.push(input)
       if (history.length > HISTORY_LIMIT) history.shift()
     }
+    // 第一次真实输入就收起启动大卡；命令也进入紧凑工作区，避免长 help 把大卡挤滚动。
+    collapseCard()
     if (input.startsWith('/')) {
       pushNotice(`❯ ${input}`)
       runCommand(input)
@@ -320,13 +366,63 @@ export async function runTui(config: TuiConfig): Promise<number> {
   }
 
   /** 欢迎卡要展示的运行信息。 */
-  const makeStatusInfo = (): WelcomeInfo => ({
-    preset: agent.config.preset ?? config.presets.registry.defaultId,
-    model: `${agent.config.provider}/${agent.config.model}`,
-    tools: agent.registry.listTools().length,
-    themeName: currentTheme(),
-    hints: '↵ 提问 · ↑↓ 历史 · 滚轮/Shift-PgUp 回看 · /help 命令 · Ctrl+C 退出',
-  })
+  const makeStatusInfo = (): WelcomeInfo => {
+    const cwd = process.cwd()
+    const home = (process.env['HOME'] ?? '').replace(/\/+$/, '')
+    return {
+      preset: agent.config.preset ?? config.presets.registry.defaultId,
+      model: `${agent.config.provider}/${agent.config.model}`,
+      tools: agent.registry.listTools().length,
+      themeName: currentTheme(),
+      // 长路径先缩成 ~，再交给卡片裁剪，信息区更容易读。
+      cwd: home.length > 0 && cwd.startsWith(home) ? `~${cwd.slice(home.length)}` : cwd,
+      session: agent.id.slice(0, 8),
+      hints: '↵ 提问 · ↑↓ 历史 · 滚轮/Shift-PgUp 回看 · /help 命令 · Ctrl+C 退出',
+    }
+  }
+
+  /** 宽高够大才用指挥舱；否则退回 CLI 同款完整卡或紧凑卡。 */
+  function chooseCardMode(): CardMode {
+    if (config.splash !== true) return 'compact'
+    const width = Math.max(20, stdout.columns || 80)
+    const rows = Math.max(1, stdout.rows || 24)
+    if (width >= COCKPIT_MIN_WIDTH && rows >= COCKPIT_MIN_HEIGHT) return 'hero'
+    if (width >= 56 && rows >= 22) return 'full'
+    return 'compact'
+  }
+
+  /** 按当前形态生成整张卡片；动画 tick 由调用方的 100ms 循环推进。 */
+  function cardRows(mode: CardMode): Segment[][] {
+    const width = Math.max(20, stdout.columns || 80)
+    const info = makeStatusInfo()
+    if (mode === 'hero') return renderCockpitWelcome(width, info, animTick, burstAtTick)
+    if (mode === 'full') return renderDynamicWelcome(width, info, animTick, burstAtTick)
+    return renderCompactWelcome(width, info, animTick, burstAtTick)
+  }
+
+  /** 第一次提交时把大卡折成 6 行紧凑卡，给对话区和终端回滚让出空间。 */
+  function collapseCard(): void {
+    if (cardMode === 'compact') return
+    cardMode = 'compact'
+    const width = Math.max(20, stdout.columns || 80)
+    stdout.write(term.clearDisplay + term.home)
+    stdout.write(
+      `${renderCompactWelcome(width, makeStatusInfo(), animTick, burstAtTick).map(line => paint(line)).join('\r\n')}\r\n\r\n`,
+    )
+    // 折叠后重放已有提示，避免之前的命令输出随清屏一起消失。
+    composerDrawn = false
+    const entries = projector.entries()
+    const lines = entryLines(entries, width, Date.now())
+    if (lines.length > 0) stdout.write(`${lines.join('\r\n')}\r\n`)
+    appendedCount = entries.length
+    drawLive(true)
+  }
+
+  /** 清掉 3 行输入框，把光标留在输入框顶部，供追加内容使用。 */
+  function clearComposer(): void {
+    stdout.write('\x1b[1A\r\x1b[2K\x1b[1B\r\x1b[2K\x1b[1B\r\x1b[2K\x1b[2A\r')
+    composerDrawn = false
+  }
 
   /** 把新增的投影条目追加到 stdout 一次，交给终端回滚保存历史。 */
   const appendNewEntries = (): void => {
@@ -337,10 +433,10 @@ export async function runTui(config: TuiConfig): Promise<number> {
     const width = Math.max(20, stdout.columns || 80)
     const lines = entryLines(fresh, width, Date.now())
     if (lines.length === 0) return
-    // 先结束当前输入行，再写真正的终端换行；这些行会进入原生回滚。
-    stdout.write('\r\x1b[2K\r\n')
+    // 先清掉输入框，从它的顶行开始写历史；写完再把输入框放到新位置。
+    if (composerDrawn) clearComposer()
     stdout.write(`${lines.join('\r\n')}\r\n`)
-    touch()
+    drawLive(true)
   }
 
   /** 消费新增事件；事件日志才是屏幕内容的唯一来源。 */
@@ -348,6 +444,7 @@ export async function runTui(config: TuiConfig): Promise<number> {
     const events: readonly SessionEvent[] = agent.session.snapshotEvents(cursor)
     if (events.length === 0) return
     cursor = agent.session.seq
+    addUsage(events)
     projector.apply(events)
     appendNewEntries()
     touch()
@@ -355,33 +452,29 @@ export async function runTui(config: TuiConfig): Promise<number> {
 
   /** 顶部卡片：100ms ticker 推进，原地重绘整张卡片（只改当前屏幕，不写换行）。 */
   const drawStatus = (): void => {
-    const width = Math.max(20, stdout.columns || 80)
-    stdout.write(renderCardScript(renderCompactWelcome(width, makeStatusInfo(), animTick, burstAtTick), paint))
+    stdout.write(renderCardScript(cardRows(cardMode), paint))
   }
 
-  /** 底部输入行：原地重绘，不写换行；工具实时状态与思考流也只出现在这里。 */
-  const drawLive = (): void => {
+  /** 底部 3 行输入框：初始绘制或原地重绘，光标始终回到输入行。 */
+  function drawLive(initial = !composerDrawn): void {
     const width = Math.max(20, stdout.columns || 80)
-    const prefix: Segment[] = [seg('❯ ', theme.accent), seg(inputText(), theme.user), seg('   ', '')]
-    const spinner = busy ? `${SPINNER[animTick % SPINNER.length] ?? ''} ` : ''
-    const tool = projector.currentTool()
-    let stateParts: Segment[]
-    if (busy && thinkingText.length > 0) {
-      // 思考只走回调、不写事件，所以放在原地重绘的状态段，不进追加历史。
-      stateParts = renderThinkingLine(
-        { text: thinkingText, startedAt: thinkingStartedAt, tools: 0, active: true },
-        animTick,
-        Math.max(8, width - segmentWidth(prefix)),
-      )
-    } else {
-      const state = busy
-        ? `${spinner}${tool === null ? '' : `调用中 ${tool} · `}运行中 · 待处理 ${queue.length}`
-        : `● ${note} · 待处理 ${queue.length}`
-      stateParts = [seg(state, busy ? theme.thinking : theme.success)]
-    }
-    const line = clipSegments([...prefix, ...stateParts], width)
-    const caretColumn = Math.min(width - 1, 2 + textWidth(inputText().slice(0, caret)))
-    stdout.write(renderLiveLineScript(line, caretColumn, paint))
+    const frame = renderComposer(width, {
+      input: inputText(),
+      caret,
+      preset: agent.config.preset ?? config.presets.registry.defaultId,
+      model: agent.config.model,
+      busy,
+      note,
+      tool: projector.currentTool(),
+      thinkingText,
+      thinkingStartedAt,
+      streamingText,
+      queueLength: queue.length,
+      usage,
+      frame: animTick,
+    })
+    stdout.write(initial ? renderComposerInitial(frame, paint) : renderComposerScript(frame, paint))
+    composerDrawn = true
     dirty = false
   }
 
@@ -397,6 +490,7 @@ export async function runTui(config: TuiConfig): Promise<number> {
     const input = queue.shift() ?? ''
     busy = true
     thinkingText = ''
+    streamingText = ''
     thinkingStartedAt = 0
     // 直接提交与排队提交都经过这里：触发一次发送反馈。
     burstAtTick = animTick
@@ -406,8 +500,11 @@ export async function runTui(config: TuiConfig): Promise<number> {
       const result = await runTurn(agent, input, config.makeClient(input), {
         signal: controller.signal,
         parallelTools: true,
-        // onDelta 开启流式以便增量拿到 onReasoning；正文仍走 assistant/message 追加，这里丢弃。
-        onDelta: () => {},
+        // 正文增量只进底栏实时预览；正式回答仍走 assistant/message 追加进回滚，避免重复写入。
+        onDelta: text => {
+          streamingText += text
+          touch()
+        },
         onReasoning: text => {
           if (thinkingStartedAt === 0) thinkingStartedAt = Date.now()
           thinkingText = `${thinkingText}${text}`.slice(-400)
@@ -428,6 +525,7 @@ export async function runTui(config: TuiConfig): Promise<number> {
       busy = false
       controller = null
       thinkingText = ''
+      streamingText = ''
       thinkingStartedAt = 0
       pollEvents()
       void pump()
@@ -481,6 +579,7 @@ export async function runTui(config: TuiConfig): Promise<number> {
       try {
         agent = config.presets.switchTo(agent, id)
         cursor = agent.session.seq
+        usage = { inputTokens: 0, outputTokens: 0 }
         note = '就绪'
         pushNotice(`已切到 preset ${id}：${presetSummary(registry.resolve(id))}`)
       } catch (error) {
@@ -504,7 +603,7 @@ export async function runTui(config: TuiConfig): Promise<number> {
       return
     }
     setTheme(found)
-    pushNotice(`已切到主题 ${found}；想在启动时固定就用 \`npm run tui -- --theme ${found}\`。`)
+    pushNotice(`已切到主题 ${found}；想在启动时固定就用 \`npm start -- --theme ${found}\`。`)
   }
 
   const runCommand = (line: string): void => {
@@ -558,6 +657,7 @@ export async function runTui(config: TuiConfig): Promise<number> {
       }
       agent = config.presets.restart(agent)
       cursor = agent.session.seq
+      usage = { inputTokens: 0, outputTokens: 0 }
       projector.clear()
       appendedCount = 0
       queue.length = 0
@@ -582,7 +682,11 @@ export async function runTui(config: TuiConfig): Promise<number> {
     stdin.off('data', onData)
     stdin.setEncoding('utf8')
     stdin.setRawMode(false)
-    // 分层模式不使用备用屏；留一个换行让 shell 提示符另起一行。
+    // 清掉 3 行输入框，再留一个换行让 shell 提示符另起一行。
+    if (composerDrawn) {
+      clearComposer()
+      stdout.write('\x1b[2B')
+    }
     stdout.write(term.showCursor + '\x1b[0m\r\n')
     resolveExit(0)
   }
@@ -695,20 +799,111 @@ export async function runTui(config: TuiConfig): Promise<number> {
     }
   }
 
+  /** 备用屏里的街机启动页；回车/ESC 进入工作区，Ctrl+C 直接退出。 */
+  async function showSplash(info: WelcomeInfo): Promise<SplashResult> {
+    if (config.splash !== true || stdout.isTTY !== true) return 'skipped'
+    const columns = stdout.columns ?? 0
+    const rows = stdout.rows ?? 0
+    if (columns < ARCADE_MIN_WIDTH || rows < ARCADE_MIN_HEIGHT) return 'skipped'
+
+    let splashTick = 0
+    let splashBurst: number | null = 0
+    let splashTimer: ReturnType<typeof setInterval> | null = null
+    let done = false
+    let resolveSplash: (result: SplashResult) => void = () => {}
+    const splashPromise = new Promise<SplashResult>(resolve => {
+      resolveSplash = resolve
+    })
+
+    const finish = (result: SplashResult): void => {
+      if (done) return
+      done = true
+      if (splashTimer !== null) clearInterval(splashTimer)
+      process.off('SIGWINCH', onSplashResize)
+      stdin.off('data', onSplashData)
+      // 离开备用屏后清掉工作区，让下方的指挥舱从干净画布开始。
+      stdout.write(`${term.showCursor}${term.altOff}${term.clearDisplay}${term.home}`)
+      resolveSplash(result)
+    }
+
+    const drawSplash = (): void => {
+      const width = stdout.columns ?? 0
+      const height = stdout.rows ?? 0
+      if (width < ARCADE_MIN_WIDTH || height < ARCADE_MIN_HEIGHT) {
+        // 运行中把窗口拖小了：不再硬画，直接进工作区。
+        finish('started')
+        return
+      }
+      const lines = renderArcadeSplash(width, height, info, splashTick, splashBurst)
+      // 绝对定位逐行重画：整行正好等于终端宽度时，\r\n 可能触发自动换行，
+      // 在 pty 里表现为每行之间多一个空行。用 move 定位就完全绕开这个问题。
+      let frame = term.home
+      for (let row = 0; row < lines.length; row += 1) {
+        frame += `${term.move(row, 0)}${paint(lines[row] ?? [])}\x1b[K`
+      }
+      stdout.write(frame)
+    }
+
+    function onSplashResize(): void {
+      drawSplash()
+    }
+
+    function onSplashData(chunk: string | Buffer): void {
+      const text = typeof chunk === 'string' ? chunk : decoder.decode(chunk, { stream: true })
+      for (const key of parseKeys(text)) {
+        if (key.name === 'ctrl-c') {
+          finish('aborted')
+          return
+        }
+        if (key.name === 'enter' || key.name === 'escape') {
+          finish('started')
+          return
+        }
+      }
+    }
+
+    stdin.setRawMode(true)
+    stdin.resume()
+    stdout.write(`${term.altOn}${term.clearDisplay}${term.home}${term.hideCursor}`)
+    drawSplash()
+    // 首帧就可能因为窗口太小而 finish；不要再挂一个永远关不掉的 timer。
+    if (done) return await splashPromise
+    splashTimer = setInterval(() => {
+      if (done) return
+      splashTick += 1
+      if (splashBurst !== null && splashTick - splashBurst >= BURST_TICKS) splashBurst = null
+      if (splashBurst === null && splashTick % 24 === 0) splashBurst = splashTick
+      drawSplash()
+    }, 90)
+    process.on('SIGWINCH', onSplashResize)
+    stdin.on('data', onSplashData)
+    return await splashPromise
+  }
+
   const onResize = (): void => {
     touch()
   }
 
-  // 分层布局：顶部动画卡片只写一次，问答从卡片下方起纯追加，原生回滚可看历史。
-  const width = Math.max(20, stdout.columns || 80)
+  // 启动态：先在全屏街机厅里等回车，再落到工作区指挥舱。
+  const splashResult = await showSplash(makeStatusInfo())
+  if (splashResult === 'aborted') {
+    stdin.setRawMode(false)
+    stdin.pause()
+    return 0
+  }
   // 首帧与后续重绘都锚定第 1 行，避免启动日志后的首帧留下错位残片。
-  stdout.write('\x1b[H')
-  stdout.write(`${renderCompactWelcome(width, makeStatusInfo(), 0, null).map(line => paint(line)).join('\r\n')}\r\n\r\n`)
-  pushNotice(
-    [`agent-harness TUI · 会话 ${agent.id.slice(0, 8)} · 目录 ${process.cwd()}`, '滚轮 / Shift-PgUp 回看历史；/help 查看命令。'].join(
-      '\n',
-    ),
-  )
+  if (splashResult === 'skipped') stdout.write(term.home)
+  stdout.write(`${cardRows(cardMode).map(line => paint(line)).join('\r\n')}\r\n\r\n`)
+  // 先把输入框放到卡片下方；启动提示会像普通历史一样把输入框往下推。
+  drawLive(true)
+  // 紧凑卡的空间小，保留原来那条会话提示；大卡已经把 session/目录放进信息区。
+  if (cardMode === 'compact') {
+    pushNotice(
+      [`${BRAND} TUI · 会话 ${agent.id.slice(0, 8)} · 目录 ${process.cwd()}`, '滚轮 / Shift-PgUp 回看历史；/help 查看命令。'].join(
+        '\n',
+      ),
+    )
+  }
   timer = setInterval(() => {
     pollEvents()
     if (dirty || busy) drawLive()

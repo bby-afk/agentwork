@@ -3,83 +3,59 @@ import assert from 'node:assert/strict'
 
 import { Scope, ToolRegistry, type ToolDefinition } from '../src/index.ts'
 import {
+  createFetchPageTool,
   createWebSearchTool,
-  parseBingResults,
   renderResults,
   type SearchResult,
 } from '../src/plugins/websearch/index.ts'
 
-/** 一段贴近 cn.bing.com 真实结构的结果页片段：两条正常结果 + 两条残缺结果。 */
-const BING_HTML = `
-<ol id="b_results">
-  <li class="b_algo">
-    <h2><a href="https://example.com/a" h="ID=SERP">DeepSeek <strong>V4</strong> 发布</a></h2>
-    <div class="b_caption"><p>发布日期与主要特性：<b>多模态</b>，更长上下文。</p></div>
-  </li>
-  <li class="b_algo">
-    <h2><a href="https://example.com/b?x=1&amp;y=2">第二个来源 &amp; 备注</a></h2>
-    <div class="b_caption"><p>摘要二</p></div>
-  </li>
-  <li class="b_algo"><div>没有标题也没有链接</div></li>
-  <li class="b_algo"><h2><a href="/relative-only">相对链接</a></h2></li>
-</ol>
-`
+/** 测试用 Key：只验证请求头，不访问真实接口。 */
+const TEST_KEY = 'test-deepseek-web-key'
 
-test('parseBingResults：解析标题、链接与摘要，跳过残缺结果', () => {
-  const results = parseBingResults(BING_HTML, 10)
-  assert.equal(results.length, 2)
-  assert.deepEqual(results[0], {
-    title: 'DeepSeek V4 发布',
-    url: 'https://example.com/a',
-    snippet: '发布日期与主要特性：多模态，更长上下文。',
-  })
-  assert.equal(results[1]?.url, 'https://example.com/b?x=1&y=2')
-  assert.equal(results[1]?.title, '第二个来源 & 备注')
-})
+/** 临时设置联网 Key 与基址，测试结束后恢复。 */
+function withEnv<T>(values: Record<string, string | undefined>, run: () => T | Promise<T>): Promise<T> {
+  const saved = new Map<string, string | undefined>()
+  for (const [key, value] of Object.entries(values)) {
+    saved.set(key, process.env[key])
+    if (value === undefined) delete process.env[key]
+    else process.env[key] = value
+  }
+  const restore = (): void => {
+    for (const [key, value] of saved) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  }
+  return Promise.resolve()
+    .then(run)
+    .finally(restore)
+}
 
-test('parseBingResults：limit 截断条数，摘要超长被裁剪', () => {
-  assert.equal(parseBingResults(BING_HTML, 1).length, 1)
-  const longSnippet = `x`.repeat(500)
-  const [only] = parseBingResults(
-    `<li class="b_algo"><h2><a href="https://example.com">T</a></h2><p>${longSnippet}</p></li>`,
-    5,
-  )
-  assert.equal(only?.snippet.length, 320)
-})
-
-test('parseBingResults：无 b_algo 节点时返回空数组', () => {
-  assert.deepEqual(parseBingResults('<html><body>验证码页面</body></html>', 5), [])
-})
-
-test('parseBingResults：内联标签直接摘掉，块级标签折成单个空格', () => {
-  const [item] = parseBingResults(
-    '<li class="b_algo"><h2><a href="https://example.com">Deep<em>Seek</em> <span>V4</span></a></h2>' +
-      '<p>前一段<strong>重点</strong>后一段</p></li>',
-    1,
-  )
-  assert.equal(item?.title, 'DeepSeek V4')
-  assert.equal(item?.snippet, '前一段重点后一段')
-})
-
-test('parseBingResults：丢掉摘要尾部"阅读更多"按钮文案', () => {
-  const [item] = parseBingResults(
-    '<li class="b_algo"><h2><a href="https://example.com">T</a></h2>' +
-      '<p>正文<em>&hellip;</em> <span class="s">阅读更多</span></p></li>',
-    1,
-  )
-  assert.equal(item?.snippet, '正文…')
-})
+/** 一段贴近 DeepSeek Search 接口响应的结果：两条正常结果 + 两条残缺结果。 */
+const SEARCH_PAYLOAD = {
+  results: [
+    {
+      title: 'DeepSeek V4 发布',
+      url: 'https://example.com/a',
+      snippet: '短摘要',
+      summary: '长摘要：发布日期与主要特性。',
+    },
+    { title: '第二个来源', url: 'https://example.com/b', snippet: '摘要二', summary: '' },
+    { title: '没有链接', url: '/relative' },
+    { title: '', url: 'https://example.com/empty-title' },
+  ],
+}
 
 test('renderResults：命中结果带来源与编号，空结果给出说明', () => {
   const results: readonly SearchResult[] = [
     { title: 'T1', url: 'https://a', snippet: 'S1' },
     { title: 'T2', url: 'https://b', snippet: '' },
   ]
-  const text = renderResults('bing', results)
-  assert.match(text, /^来源=bing，命中 2 条：/)
+  const text = renderResults('deepseek', results)
+  assert.match(text, /^来源=deepseek，命中 2 条：/)
   assert.match(text, /1\. T1\n {3}https:\/\/a\n {3}S1/)
   assert.match(text, /2\. T2/)
-  assert.match(renderResults('tavily', []), /tavily 没有返回可用结果/)
+  assert.match(renderResults('deepseek', []), /deepseek 没有返回可用结果/)
 })
 
 test('createWebSearchTool：注册后模型可见声明与权限', async () => {
@@ -106,41 +82,120 @@ test('createWebSearchTool：空 query 直接报错，交给工具层回灌失败
   )
 })
 
-test('parseBingResults：还原实体，未知具名实体直接丢弃', () => {
-  const [item] = parseBingResults(
-    '<li class="b_algo"><h2><a href="https://example.com/?q=a&amp;b=1">标题 &amp;lt;测试&amp;gt;</a></h2>' +
-      '<p>2026年10月18日&ensp;&middot;&ensp;发布&#x2014;次次日<em>&zwj;</em></p></li>',
-    1,
-  )
-  assert.equal(item?.url, 'https://example.com/?q=a&b=1')
-  assert.equal(item?.title, '标题 &lt;测试&gt;')
-  assert.equal(item?.snippet, '2026年10月18日 · 发布—次次日')
-})
-
-/** 假的搜索结果页，用来验证 execute 把 provider 与条数上限都接上了。 */
-function stubHtml(query: string): string {
-  return `<li class="b_algo"><h2><a href="https://example.com">${query}</a></h2><p>摘要</p></li>`
-}
-
-test('createWebSearchTool：execute 走 Bing 并按 count 限条', async () => {
+test('createWebSearchTool：execute 调 DeepSeek Search，带上 Key、条数并映射摘要', async () => {
   const originalFetch = globalThis.fetch
-  const urls: string[] = []
-  globalThis.fetch = (async (input: string | URL | Request) => {
-    const url = String(input)
-    urls.push(url)
-    return new Response(stubHtml('DeepSeek V4') + stubHtml('DeepSeek V4'), {
-      headers: { 'content-type': 'text/html; charset=utf-8' },
+  const requests: { url: string; init: RequestInit | undefined }[] = []
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    requests.push({ url: String(input), init })
+    return new Response(JSON.stringify(SEARCH_PAYLOAD), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
     })
   }) as typeof fetch
   try {
-    const tool = createWebSearchTool()
-    const outcome = (await tool.execute(
-      { query: 'DeepSeek V4', count: 1 },
-      { callId: 'c1', sessionId: 's1' },
-    )) as string
-    assert.match(String(outcome), /^来源=bing，命中 1 条：/)
-    assert.match(urls[0] ?? '', /^https:\/\/cn\.bing\.com\/search\?q=DeepSeek/)
-    assert.equal(parseBingResults(stubHtml('DeepSeek V4'), 5).length, 1)
+    await withEnv({ DEEPSEEK_WEB_API_KEY: TEST_KEY, DEEPSEEK_API_KEY: undefined }, async () => {
+      const tool = createWebSearchTool()
+      const outcome = (await tool.execute(
+        { query: 'DeepSeek V4', count: 1 },
+        { callId: 'c1', sessionId: 's1' },
+      )) as string
+
+      assert.match(outcome, /^来源=deepseek，命中 1 条：/)
+      assert.match(outcome, /长摘要：发布日期与主要特性。/)
+      assert.doesNotMatch(outcome, /第二个来源/, 'count 应限制返回条数')
+
+      const [request] = requests
+      assert.equal(request?.url, 'https://api.deepseek.com/v1/tools/search')
+      assert.equal(request?.init?.method, 'POST')
+      const headers = request?.init?.headers as Record<string, string>
+      assert.equal(headers['authorization'], `Bearer ${TEST_KEY}`)
+      assert.deepEqual(JSON.parse(String(request?.init?.body)), {
+        query: 'DeepSeek V4',
+        count: 1,
+        need_content: false,
+      })
+    })
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('createWebSearchTool：优先使用 DEEPSEEK_WEB_API_KEY，没有时回退 DEEPSEEK_API_KEY', async () => {
+  const originalFetch = globalThis.fetch
+  const auth: string[] = []
+  globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+    auth.push(String((init?.headers as Record<string, string>)['authorization']))
+    return new Response(JSON.stringify({ results: [] }), { status: 200 })
+  }) as typeof fetch
+  try {
+    await withEnv({ DEEPSEEK_WEB_API_KEY: undefined, DEEPSEEK_API_KEY: 'fallback-key' }, async () => {
+      await createWebSearchTool().execute({ query: 'x' }, { callId: 'c1', sessionId: 's1' })
+    })
+    await withEnv({ DEEPSEEK_WEB_API_KEY: 'web-key', DEEPSEEK_API_KEY: 'fallback-key' }, async () => {
+      await createWebSearchTool().execute({ query: 'x' }, { callId: 'c1', sessionId: 's1' })
+    })
+    assert.deepEqual(auth, ['Bearer fallback-key', 'Bearer web-key'])
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('createWebSearchTool：接口报错时把状态码和错误信息交给工具层', async () => {
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async () => new Response(
+    JSON.stringify({ error: { message: 'API Key 无效', type: 'invalid_request_error' } }),
+    { status: 401 },
+  )) as typeof fetch
+  try {
+    await withEnv({ DEEPSEEK_WEB_API_KEY: TEST_KEY }, async () => {
+      await assert.rejects(
+        () => Promise.resolve(createWebSearchTool().execute({ query: 'x' }, { callId: 'c1', sessionId: 's1' })),
+        /DeepSeek Search 返回 401：API Key 无效/,
+      )
+    })
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('createFetchPageTool：调 DeepSeek Fetch 并返回 Markdown 正文', async () => {
+  const originalFetch = globalThis.fetch
+  const requests: { url: string; init: RequestInit | undefined }[] = []
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    requests.push({ url: String(input), init })
+    return new Response(
+      JSON.stringify({ title: 'Example', content: '正文第一段。\n\n正文第二段。' }),
+      { status: 200 },
+    )
+  }) as typeof fetch
+  try {
+    await withEnv({ DEEPSEEK_WEB_API_KEY: TEST_KEY, DEEPSEEK_BASE_URL: 'https://proxy.test/v1' }, async () => {
+      const tool = createFetchPageTool()
+      // 用公网 IP 字面量，避免测试依赖真实 DNS。
+      const outcome = (await tool.execute({ url: 'https://8.8.8.8/page' }, { callId: 'c1', sessionId: 's1' })) as string
+      assert.equal(outcome, '# Example\n\n正文第一段。\n\n正文第二段。')
+
+      const [request] = requests
+      assert.equal(request?.url, 'https://proxy.test/v1/tools/fetch')
+      assert.deepEqual(JSON.parse(String(request?.init?.body)), { url: 'https://8.8.8.8/page' })
+    })
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('createFetchPageTool：正文超过 outputLimit 时截断并标注总字数', async () => {
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async () => new Response(
+    JSON.stringify({ title: '', content: 'x'.repeat(120) }),
+    { status: 200 },
+  )) as typeof fetch
+  try {
+    await withEnv({ DEEPSEEK_WEB_API_KEY: TEST_KEY }, async () => {
+      const tool = createFetchPageTool({ outputLimit: 100 })
+      const outcome = (await tool.execute({ url: 'https://8.8.8.8/' }, { callId: 'c1', sessionId: 's1' })) as string
+      assert.match(outcome, /^x{100}\n…（共 120 字，已截断）$/)
+    })
   } finally {
     globalThis.fetch = originalFetch
   }

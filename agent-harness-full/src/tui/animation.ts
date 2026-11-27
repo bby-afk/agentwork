@@ -8,7 +8,7 @@
  */
 
 import { clipSegments, padSegments, seg, textWidth, theme, type Segment, type Theme } from './ansi.ts'
-import { renderWelcome, type WelcomeInfo } from './welcome.ts'
+import { BRAND, renderWelcome, type WelcomeInfo } from './welcome.ts'
 
 /** 场景行数。比字标多一行，但欢迎卡在有 scene 时省掉标语行，总高度仍是 16 行。 */
 export const SCENE_ROWS = 7
@@ -225,7 +225,7 @@ export function renderScene(width: number, tick: number, burstTick: number | nul
 /** 压缩模式用的单行标题。 */
 export function renderSceneTitle(width: number, tick: number, level: number): Segment[] {
   const bot = tick % 2 === 0 ? '[o_o]' : '[-_-]'
-  const text = `◆ agent-harness  LV ${level} ${bot}`
+  const text = `◆ ${BRAND}  LV ${level} ${bot}`
   return padSegments(clipSegments([seg(text, theme.accent)], Math.floor(width)), Math.floor(width))
 }
 
@@ -338,7 +338,7 @@ function renderCompactScene(width: number, tick: number, bursting: boolean): Seg
 /**
  * TUI 用的 6 行紧凑欢迎卡：标题 + 3 行机器人场景 + 运行信息 + 按键提示。
  * 每行恰好 width 显示列；只重绘这 6 行，给下方问答让出屏幕。
- * CLI 仍使用 renderDynamicWelcome 的 16 行完整卡，两者互不影响。
+ * 启动页与指挥舱见 hero.ts；CLI 和窄终端的单栏回退仍用 renderDynamicWelcome。
  */
 export function renderCompactWelcome(
   width: number,
@@ -352,12 +352,12 @@ export function renderCompactWelcome(
   const bursting = burstProgress(tick, burstTick) >= 0
   const bot = bursting ? '✦ CLEAR!' : tick % 2 === 0 ? '[o_o]' : '[-_-]'
   const frame = (left: string, right: string, content: readonly Segment[]): Segment[] => [
-    seg(left, theme.border),
+    seg(left, theme.brandSoft),
     ...padSegments(clipSegments(content, inner), inner),
-    seg(right, theme.border),
+    seg(right, theme.brandSoft),
   ]
   return [
-    frame('╭', '╮', [seg(`─ ◆ agent-harness · LV ${level} ${bot} `, bursting ? theme.success : theme.accent)]),
+    frame('╭', '╮', [seg(`─ ◆ ${BRAND} · LV ${level} ${bot} `, bursting ? theme.success : theme.brand)]),
     ...renderCompactScene(inner, tick, bursting).map(row => frame('│', '│', row)),
     frame('├', '┤', [
       seg(`─ ${info.preset} · ${info.model} · 工具 ${info.tools} · ${info.themeName}`, theme.meta),

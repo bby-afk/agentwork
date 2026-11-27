@@ -10,9 +10,9 @@
   "scripts": {
     "test": "node scripts/run-with-node22.mjs --test \"test/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json",
+    "start": "node scripts/run-with-node22.mjs --disable-warning=ExperimentalWarning --import ./src/preflight.mjs src/tui/main.ts",
     "crawl": "node scripts/run-with-node22.mjs --disable-warning=ExperimentalWarning --import ./src/preflight.mjs src/crawler/cli.ts",
     "chat": "node scripts/run-with-node22.mjs --disable-warning=ExperimentalWarning --import ./src/preflight.mjs src/cli.ts",
-    "tui": "node scripts/run-with-node22.mjs --disable-warning=ExperimentalWarning --import ./src/preflight.mjs src/tui/main.ts",
     "setup": "node scripts/run-with-node22.mjs --version"
   },
   "devDependencies": {

@@ -90,7 +90,8 @@ function toolNames(host: PresetRegistry, id: string): string[] {
 }
 
 test('出厂名册：按 order 排序，五条都能装配成功', () => {
-  const host = createPresetRegistry({ root: process.cwd(), model: MODEL })
+  // 关闭磁盘加载：本测试只验证出厂预设，不应被开发者本地的 .agent-harness/presets 干扰。
+  const host = createPresetRegistry({ root: process.cwd(), model: MODEL, loadFiles: false })
   assert.deepEqual(
     host.list().map(row => row.id),
     ['standard', 'research', 'minimal', 'delegation', 'deepseek-web'],
@@ -274,7 +275,7 @@ test('readDocument：把声明渲染成可核对的插件行', () => {
 test('目录条目自己校验 config', () => {
   const catalog = createCatalog(process.cwd())
   assert.throws(() => catalog['filesystem']?.build({ write: 'yes' }), /必须是布尔值/)
-  assert.throws(() => catalog['websearch']?.build({ provider: 'google' }), /只能是 bing 或 tavily/)
+  assert.throws(() => catalog['websearch']?.build({ provider: 'google' }), /只能是 deepseek/)
   assert.throws(() => catalog['persona']?.build({ prefix: '  ' }), /非空的 prefix/)
   assert.deepEqual(catalog['persona']?.build({ prefix: 'p' }).tools, [])
   assert.equal(

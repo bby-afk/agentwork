@@ -6,7 +6,7 @@
  *   npm run chat                    真实 DeepSeek 模型，Key 取自 .env 的 DEEPSEEK_API_KEY
  *   npm run chat -- --mock          无 Key 环境用脚本客户端跑通"模型请求→工具→回灌→回复"
  *   npm run chat -- --preset minimal  只用某个 preset 的能力集合启动
- *   npm run tui                     同一套分层界面的 TUI 版（见 src/tui/main.ts）
+ *   npm start                     同一套分层界面的 TUI 版（见 src/tui/main.ts）
  *
  * 工具与系统提示词来自 `src/app/setup.ts` 装配的 preset，两个入口共用同一份。
  */
@@ -19,6 +19,7 @@ import { currentTheme, paint, paintPlain } from './tui/ansi.ts'
 import { renderWelcome, type WelcomeInfo } from './tui/welcome.ts'
 import { BURST_TICKS, renderCardScript, renderDynamicWelcome } from './tui/animation.ts'
 import { DeepSeekChatClient, messageText } from './core/llm/index.ts'
+import { extractSourceUrls } from './utils/sources.ts'
 import type { ChatClient } from './core/llm/index.ts'
 import type { PresetRow } from './plugins/preset/types.ts'
 import type { PresetRegistry } from './plugins/preset/registry.ts'
@@ -323,6 +324,7 @@ async function main(): Promise<number> {
     if (streaming) process.stdout.write('agent > ')
     let reasoningStarted = false
     let reasoningEnded = false
+    const startSeq = agent.session.seq
     const result = await runTurn(agent, input, client, {
       signal: controller.signal,
       parallelTools: true,
@@ -352,6 +354,9 @@ async function main(): Promise<number> {
     if (reasoningStarted && !reasoningEnded) process.stderr.write('\n')
     if (streaming) process.stdout.write('\n')
     else console.log(`agent > ${result.finalText}`)
+    for (const url of extractSourceUrls(agent.session.snapshotEvents(startSeq))) {
+      console.log(`  · 来源 ${url}`)
+    }
     if (result.status !== 'completed') {
       console.log(`  [status=${result.status}${result.error === undefined ? '' : ` ${result.error}`}]`)
     }

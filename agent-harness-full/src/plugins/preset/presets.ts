@@ -93,8 +93,8 @@ export function createCatalog(root: string): Catalog {
       build: config => {
         rejectUnknownKeys(config, ['provider', 'defaultCount', 'fetch', 'outputLimit'], 'websearch')
         const provider = stringOf(config, 'provider')
-        if (provider !== undefined && provider !== 'bing' && provider !== 'tavily') {
-          throw new Error(`websearch.provider 只能是 bing 或 tavily，收到 ${provider}`)
+        if (provider !== undefined && provider !== 'deepseek') {
+          throw new Error(`websearch.provider 只能是 deepseek，收到 ${provider}`)
         }
         const defaultCount = numberOf(config, 'defaultCount')
         const outputLimit = numberOf(config, 'outputLimit')

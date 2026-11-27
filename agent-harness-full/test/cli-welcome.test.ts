@@ -29,7 +29,7 @@ function assertStaticCard(stdout: string): void {
 
 test('chat --mock 在管道下打印欢迎卡且没有任何 ANSI 转义', () => {
   const stdout = runChat({ ...process.env, NO_COLOR: '1' })
-  assert.match(stdout, /agent-harness/)
+  assert.match(stdout, /honeydew chicken frame/)
   assert.match(stdout, /MockChatClient/)
   assert.match(stdout, /standard/)
   assert.match(stdout, /╭─/)
@@ -40,7 +40,7 @@ test('chat --mock 未设 NO_COLOR 但输出是管道时，同样不产生 ANSI �
   const env = { ...process.env }
   delete env['NO_COLOR']
   const stdout = runChat(env)
-  assert.match(stdout, /agent-harness/)
+  assert.match(stdout, /honeydew chicken frame/)
   assertStaticCard(stdout)
 })
 
