@@ -4,8 +4,8 @@
  * 用法：node scripts/run-with-node22.mjs <原本要传给 node 的参数…>
  *
  * 当前 Node ≥ 22.18 时直接把参数透传给它；版本不够时，用 npx 拉一个本地的
- * Node 22.18（只首次需要联网），再把参数交给它。`chat` / `tui` / `crawl` /
- * `test` 四条 npm script 都从这里启动，用户不必自己升级系统 Node。
+ * Node 22.18（只首次需要联网），再把参数交给它。`chat` / `start` / `test`
+ * 三条 npm script 都从这里启动，用户不必自己升级系统 Node。
  *
  * 离线或 CI 环境可用 NODE22_PATH 指向已有的 Node 22+ 可执行文件，
  * 例如：NODE22_PATH=/opt/node/bin/node npm run chat

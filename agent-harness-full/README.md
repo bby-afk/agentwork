@@ -30,13 +30,10 @@
 | [`src/plugins/preset`](src/plugins/preset/) | 能力集合的声明、装配、代际保留与会话绑定 |
 | [`src/plugins/filesystem`](src/plugins/filesystem/) | `list_dir` / `read_file` / `write_file`，路径限制在工作目录内 |
 | [`src/plugins/websearch`](src/plugins/websearch/) | `web-search` 与 `fetch_page`，调用 DeepSeek 官方 Search / Fetch 接口 |
-| [`src/plugins/crawler`](src/plugins/crawler/) | `crawl_status` / `search_series`：只读抓取库里的短剧元数据 |
 | [`src/app/setup.ts`](src/app/setup.ts) | 应用装配：取注册表、按 preset 造 Agent、切换与重开 |
 | [`src/utils`](src/utils/) | 通用工具预留目录（当前为空） |
 | [`src/cli.ts`](src/cli.ts) | 交互式命令行入口，可被管道驱动 |
 | [`src/tui`](src/tui/) | 全屏 TUI 入口（raw mode 键盘、逐帧重绘、事件投影） |
-| [`src/crawler`](src/crawler/) | 独立的受控元数据爬虫（M1），不依赖 core |
-| [`share/sample.sqlite`](share/sample.sqlite) | 随仓库发布的示例元数据库（20 部剧），让 clone 后不爬也能查 |
 | [`src/index.ts`](src/index.ts) | 统一出口 |
 
 `src/` 下四块平级：`core/` 是内核，`plugins/` 是通过 core 公开 API 接入的能力包，
@@ -64,7 +61,7 @@ npm run chat                  # 同一内核的命令行版，供管道与非交
 ### Node 版本不用自己操心
 
 内核要求 Node ≥ 22.18（直接运行 `.ts` 源码 + 用到 `node:sqlite`）。`start` / `chat` /
-`crawl` / `test` 都经 `scripts/run-with-node22.mjs` 启动：如果你的 Node 已经够新就直接跑，
+`test` 都经 `scripts/run-with-node22.mjs` 启动：如果你的 Node 已经够新就直接跑，
 不够新会自动用 `npx` 拉一份本地 Node 22.18，只首次需要联网。想提前准备好可以跑
 `npm run setup`。离线或 CI 环境用 `NODE22_PATH=/path/to/node npm run chat` 指向现成的
 Node 22+ 即可。
@@ -72,10 +69,6 @@ Node 22+ 即可。
 - **联网搜索**：`npm run chat -- --preset research`，问「最近有什么科技新闻」，
   它会先 `web-search` 再 `fetch_page`。两个工具都调用 DeepSeek 官方 Search / Fetch 接口，
   需要 `.env` 里的 `DEEPSEEK_WEB_API_KEY`（未设置时回退 `DEEPSEEK_API_KEY`）。
-- **爬虫工具**：仓库带了一份示例库 `share/sample.sqlite`（20 部剧、3526 条集数清单），
-  clone 下来不用先爬就能问「库里有多少部剧」。自己跑过 `npm run crawl` 生成
-  `data/hongguo.sqlite` 后会自动改读它，示例库随即让位。全量约 2800 部、四十多分钟，
-  只是为了体验工具的话不必等。
 
 ## 跑起来
 
@@ -229,27 +222,6 @@ await runTurn(agent, '继续', llm)
 内置联网的页面内容可继续回传。两者都**不新增事件类型**。但持久化仍是显式 `/save` 快照：
 `kill -9` 会丢掉上次保存以来的全部内容。
 
-## 元数据爬虫（M1）
-
-[`src/crawler`](src/crawler/) 是一个独立于 core 的受控抓取器：sitemap → `/detail` 详情页 → SQLite。
-它只抓 robots.txt 允许的元数据页面，不访问播放页、不下载视频。集数清单也全部来自详情页这一次请求：
-JSON-LD 只渲染前 3 集，剩下的从同一页面的 SSR 状态块 `vid_list` 补全，顺序对不上就整份放弃。
-
-```sh
-npm run crawl -- --dry-run      # 只抓 sitemap，统计详情页数量
-npm run crawl -- --limit 50     # 抓 50 个详情页，写入 data/hongguo.sqlite
-```
-
-抓好的库通过 [`src/plugins/crawler`](src/plugins/crawler/) 开成两个只读工具
-（`crawl_status`、`search_series`）挂进 `standard` 与 `research`，agent 因此能回答
-「库里有多少部剧」「某部剧多少集」这类问题；数据库以 `readOnly` 打开，工具本身不写库也不联网。
-
-`share/sample.sqlite` 是从一次 200 部的抓取里等距抽 20 部、`VACUUM` 压缩后随仓库发布的数据，
-只含 robots.txt 允许抓取页面的元数据，不含播放内容。它在 `data/hongguo.sqlite` 不存在时才生效，
-并且结果里会写明「这是示例库、不是全量」。
-
-抓取边界、表结构与限制见 [`src/crawler/README.md`](src/crawler/README.md)。
-
 ## 有意省略的能力
 
 这份实现的目的是把主流程压到可以完整读懂。以下能力**没有**实现，按需再接：
@@ -265,12 +237,12 @@ npm run crawl -- --limit 50     # 抓 50 个详情页，写入 data/hongguo.sqli
 
 ## 开发
 
-需要 Node 22.18 及以上：测试与入口都直接执行 `.ts`（原生类型擦除）。`chat`/`tui`/`crawl` 三条命令都带
+需要 Node 22.18 及以上：测试与入口都直接执行 `.ts`（原生类型擦除）。`chat`/`start` 两条命令都带
 `--import ./src/preflight.mjs`，版本不够时先打印"需要 Node ≥ 22.18"再退出，不会丢一屏
 `ERR_UNKNOWN_FILE_EXTENSION` 给你猜。
 
 ```sh
-npm test        # node --test "test/*.test.ts"，覆盖 core 各模块、preset 装配、爬虫与 TUI 渲染
+npm test        # node --test "test/*.test.ts"，覆盖 core 各模块、preset 装配与 TUI 渲染
 npm run typecheck
 ```
 

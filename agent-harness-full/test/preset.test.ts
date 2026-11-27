@@ -122,20 +122,16 @@ test('deepseek-web preset：服务端工具与模型声明，不挂本地联网�
 test('作用域隔离：每个 preset 各自一份工具集，互不串门', () => {
   const host = createPresetRegistry({ root: process.cwd(), model: MODEL })
   assert.deepEqual(toolNames(host, 'standard'), [
-    'crawl_status',
     'fetch_page',
     'list_dir',
     'read_file',
-    'search_series',
     'web-search',
     'write_file',
   ])
   assert.deepEqual(toolNames(host, 'research'), [
-    'crawl_status',
     'fetch_page',
     'list_dir',
     'read_file',
-    'search_series',
     'web-search',
   ])
   assert.deepEqual(toolNames(host, 'minimal'), ['list_dir', 'read_file'])
@@ -284,7 +280,7 @@ test('目录条目自己校验 config', () => {
   )
 })
 
-test('联网 preset 的 persona 优先联网，本地抓取库只作兜底', () => {
+test('联网 preset 的 persona 要求用 web-search / fetch_page 查证，且不提本地抓取库', () => {
   for (const id of ['standard', 'research']) {
     const definition = SHIPPED_PRESETS.find(row => row.id === id)
     assert.ok(definition !== undefined, `缺少 ${id} preset`)
@@ -292,12 +288,9 @@ test('联网 preset 的 persona 优先联网，本地抓取库只作兜底', () 
     const rules = persona?.config?.['rules']
     assert.ok(Array.isArray(rules), `${id} 的 persona 缺少 rules`)
     const text = (rules as readonly unknown[]).join('\n')
-    assert.equal(text.includes('先查本地抓取库'), false, `${id} 仍把本地库放在优先位置`)
-    assert.ok(
-      text.includes('优先用 web-search / fetch_page 联网查证')
-        || text.includes('先用 web-search / fetch_page 联网查证'),
-      `${id} 没有要求优先联网`,
-    )
+    assert.equal(text.includes('本地抓取库'), false, `${id} 仍提及已删除的本地抓取库`)
+    assert.equal(text.includes('search_series'), false, `${id} 仍提及已删除的 search_series`)
+    assert.ok(text.includes('web-search') && text.includes('fetch_page'), `${id} 没有要求联网查证`)
   }
 })
 

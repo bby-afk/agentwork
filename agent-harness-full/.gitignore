@@ -4,12 +4,3 @@ node_modules/
 
 # 会话存档
 .agent-harness/
-
-# 抓取数据
-data/
-*.sqlite
-*.sqlite-wal
-*.sqlite-shm
-
-# 例外：随仓库发布的示例库，别人 clone 完不爬也能查
-!share/sample.sqlite

@@ -6,7 +6,6 @@
  */
 
 import { DEEPSEEK_WEB_SERVER_TOOLS } from '../../core/llm/index.ts'
-import { createCrawlerTools } from '../crawler/index.ts'
 import { createFilesystemTools } from '../filesystem/index.ts'
 import { createSubagentTool } from '../subagent/index.ts'
 import { createFetchPageTool, createWebSearchTool } from '../websearch/index.ts'
@@ -110,14 +109,6 @@ export function createCatalog(root: string): Catalog {
         return { tools }
       },
     },
-    crawler: {
-      description: 'crawl_status / search_series，只读已入库的短剧元数据，不联网',
-      build: config => {
-        rejectUnknownKeys(config, ['dbPath'], 'crawler')
-        const dbPath = stringOf(config, 'dbPath')
-        return { tools: createCrawlerTools(dbPath === undefined ? {} : { dbPath }) }
-      },
-    },
     subagent: {
       description: 'subagent：把子任务交给独立 agent（子 agent 不能再委派）',
       build: config => {
@@ -146,15 +137,12 @@ export const SHIPPED_PRESETS: readonly PresetDefinition[] = [
             '需要最新信息、或不知道具体网址时先用 web-search 拿到候选链接，再用 fetch_page 读正文。',
             '回答中的事实必须来自工具返回的内容。某个来源抓取失败时换一个来源再试。',
             '如果所有来源都拿不到信息，直接说明"没能查到"，禁止用自身先验知识补全事实。',
-            '问短剧剧集、集数、更新时间时先用 web-search / fetch_page 联网查证；本地抓取库（crawl_status / search_series）只作为离线兜底或交叉核对，不要优先查。',
-            'web-search 没命中时换关键词再搜或换来源，不要因为本地库里有结果就跳过联网。',
-            'search_series 返回的 /player/ 播放页地址只是元数据，禁止交给 fetch_page 去抓。',
+            'web-search 没命中时换关键词再搜或换来源重试。',
           ],
         },
       },
       { name: 'filesystem', config: { read: true, write: true } },
       { name: 'websearch', config: { defaultCount: 5 } },
-      { name: 'crawler' },
     ],
   },
   {
@@ -170,16 +158,13 @@ export const SHIPPED_PRESETS: readonly PresetDefinition[] = [
           rules: [
             '回答中的事实必须来自 web-search 或 fetch_page 返回的内容。',
             '本地文件只能读取，不要尝试写入。',
-            '短剧剧集数、更新时间等优先用 web-search / fetch_page 联网查证；crawl_status / search_series 只作离线兜底，不要优先使用。',
-            'web-search 没命中时换关键词或换来源重试，不要因为本地库有结果就不联网。',
-            'search_series 给出的 /player/ 播放页地址只是元数据，禁止交给 fetch_page 去抓。',
+            'web-search 没命中时换关键词或换来源重试。',
             '查不到就直说"没能查到"，禁止用自身先验知识补全事实。',
           ],
         },
       },
       { name: 'filesystem', config: { read: true, write: false } },
       { name: 'websearch', config: { defaultCount: 8, fetch: true } },
-      { name: 'crawler' },
     ],
   },
   {
