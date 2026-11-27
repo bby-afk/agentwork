@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { extractSourceUrls, fetchPageUrl, urlsIn } from '../src/utils/sources.ts'
+import { extractSourceUrls, fetchPageUrl, formatSourceLine, urlsIn } from '../src/utils/sources.ts'
 import type { SessionEvent } from '../src/index.ts'
 
 function fakeEvent(type: string, seq: number, data: unknown): SessionEvent {
@@ -52,4 +52,29 @@ test('extractSourceUrls：收 fetch_page 目标与 web-search 结果，去重保
   ]
 
   assert.deepEqual(extractSourceUrls(events), ['https://a.example/1', 'https://b.example/2'])
+})
+
+test('formatSourceLine：全放得下时列出全部，单行返回', () => {
+  const urls = ['https://a.example/1', 'https://b.example/2']
+  assert.equal(formatSourceLine(urls, 80), '来源 https://a.example/1 · https://b.example/2')
+})
+
+test('formatSourceLine：放不下时折叠成「…等 N 个来源」，仍是一行', () => {
+  const urls = [
+    'https://a.example/very/long/path/one',
+    'https://a.example/very/long/path/two',
+    'https://a.example/very/long/path/three',
+    'https://a.example/very/long/path/four',
+  ]
+  const line = formatSourceLine(urls, 60)
+  assert.ok(!line.includes('\n'), '必须是一行')
+  assert.match(line, /…等 4 个来源$/)
+  assert.ok(line.includes('https://a.example/very/long/path/one'))
+  assert.ok(!line.includes('path/four'), '放不下的来源不应逐条列出')
+})
+
+test('formatSourceLine：空来源返回空串，极窄宽度也只出计数', () => {
+  assert.equal(formatSourceLine([], 40), '')
+  const line = formatSourceLine(['https://a.example/1'], 12)
+  assert.match(line, /…等 1 个来源$/)
 })

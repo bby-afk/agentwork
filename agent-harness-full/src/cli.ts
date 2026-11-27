@@ -19,7 +19,7 @@ import { currentTheme, paint, paintPlain } from './tui/ansi.ts'
 import { renderWelcome, type WelcomeInfo } from './tui/welcome.ts'
 import { BURST_TICKS, renderCardScript, renderDynamicWelcome } from './tui/animation.ts'
 import { DeepSeekChatClient, messageText } from './core/llm/index.ts'
-import { extractSourceUrls } from './utils/sources.ts'
+import { extractSourceUrls, formatSourceLine } from './utils/sources.ts'
 import type { ChatClient } from './core/llm/index.ts'
 import type { PresetRow } from './plugins/preset/types.ts'
 import type { PresetRegistry } from './plugins/preset/registry.ts'
@@ -354,9 +354,8 @@ async function main(): Promise<number> {
     if (reasoningStarted && !reasoningEnded) process.stderr.write('\n')
     if (streaming) process.stdout.write('\n')
     else console.log(`agent > ${result.finalText}`)
-    for (const url of extractSourceUrls(agent.session.snapshotEvents(startSeq))) {
-      console.log(`  · 来源 ${url}`)
-    }
+    const sources = extractSourceUrls(agent.session.snapshotEvents(startSeq))
+    if (sources.length > 0) console.log(`  ${formatSourceLine(sources, 76)}`)
     if (result.status !== 'completed') {
       console.log(`  [status=${result.status}${result.error === undefined ? '' : ` ${result.error}`}]`)
     }

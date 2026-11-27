@@ -42,6 +42,7 @@ import {
   renderCockpitWelcome,
 } from './hero.ts'
 import { TranscriptProjector, toolElapsed, type TuiEntry } from './transcript.ts'
+import { formatSourceLine } from '../utils/sources.ts'
 
 /** TUI 用到的 preset 操作，由 setup 提供实现。 */
 export interface TuiPresets {
@@ -247,10 +248,8 @@ export function entryLines(entries: readonly TuiEntry[], width: number, now: num
     if (entry.kind === 'answer') {
       for (const line of renderAnswerBox(entry.text, width, 'agent', answerMeta(entry))) rows.push(paint(line))
       if (entry.sources !== undefined && entry.sources.length > 0) {
-        rows.push(paint([seg('  来源 ', theme.meta)]))
-        for (const url of entry.sources) {
-          rows.push(paint(clipSegments([seg('  · ', theme.meta), seg(url, theme.link)], width)))
-        }
+        // 压成一行，放不下的来源折叠计数，避免长串链接把答案顶出屏幕。
+        rows.push(paint([seg(formatSourceLine(entry.sources, width), theme.meta)]))
       }
       rows.push('')
       continue

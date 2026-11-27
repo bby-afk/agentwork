@@ -21,6 +21,45 @@ export function urlsIn(text: string): string[] {
   return [...text.matchAll(URL_PATTERN)].map(match => cleanUrl(match[0]))
 }
 
+/** 按终端显示宽度估算：中日韩与全角字符占两格，其余占一格。 */
+function displayWidth(text: string): number {
+  let width = 0
+  for (const ch of text) {
+    width += /[\u3400-\u9fff\uff00-\uffef]/.test(ch) ? 2 : 1
+  }
+  return width
+}
+
+/**
+ * 把来源 URL 压成一行：能放下就全列，放不下就列前几个，其余折叠成「…等 N 个来源」。
+ * @param urls - 去重保序的来源 URL。
+ * @param maxWidth - 这一行可用的最大显示宽度。
+ */
+export function formatSourceLine(urls: readonly string[], maxWidth: number): string {
+  if (urls.length === 0) return ''
+  const prefix = '来源 '
+  const budget = Math.max(12, maxWidth - 4)
+  const joiner = ' · '
+  const fold = `…等 ${urls.length} 个来源`
+
+  // 连前缀加折叠提示都放不下时，至少给出计数。
+  if (displayWidth(prefix + fold) > budget) return `${prefix}${fold}`
+
+  let line = prefix
+  let listed = 0
+  for (const [index, url] of urls.entries()) {
+    const addition = `${index === 0 ? '' : joiner}${url}`
+    if (displayWidth(line + addition) <= budget) {
+      line += addition
+      listed += 1
+      continue
+    }
+    // 一个都放不下时不要留下悬空的分隔符。
+    return listed === 0 ? `${prefix}${fold}` : `${line}${joiner}${fold}`
+  }
+  return line
+}
+
 /** 从 fetch_page 的原始参数 JSON 里取出 url。 */
 export function fetchPageUrl(argumentsJson: string): string | undefined {
   try {
