@@ -8,7 +8,8 @@
 import { DEEPSEEK_WEB_SERVER_TOOLS } from '../../core/llm/index.ts'
 import { createFilesystemTools } from '../filesystem/index.ts'
 import { createSubagentTool } from '../subagent/index.ts'
-import { createFetchPageTool, createWebSearchTool } from '../websearch/index.ts'
+import { createFetchPageTool } from '../webfetch/index.ts'
+import { createWebSearchTool } from '../websearch/index.ts'
 import { loadPresetFiles } from './files.ts'
 import { PresetRegistry } from './registry.ts'
 
@@ -88,25 +89,30 @@ export function createCatalog(root: string): Catalog {
       },
     },
     websearch: {
-      description: 'web-search 与 fetch_page，需要 network 权限',
+      description: 'web-search：关键词联网搜索，需要 network 权限',
       build: config => {
-        rejectUnknownKeys(config, ['provider', 'defaultCount', 'fetch', 'outputLimit'], 'websearch')
+        rejectUnknownKeys(config, ['provider', 'defaultCount'], 'websearch')
         const provider = stringOf(config, 'provider')
         if (provider !== undefined && provider !== 'deepseek') {
           throw new Error(`websearch.provider 只能是 deepseek，收到 ${provider}`)
         }
         const defaultCount = numberOf(config, 'defaultCount')
-        const outputLimit = numberOf(config, 'outputLimit')
-        const tools = [
-          createWebSearchTool({
-            ...(provider === undefined ? {} : { provider }),
-            ...(defaultCount === undefined ? {} : { defaultCount }),
-          }),
-        ]
-        if (boolOf(config, 'fetch', true)) {
-          tools.push(createFetchPageTool(outputLimit === undefined ? {} : { outputLimit }))
+        return {
+          tools: [
+            createWebSearchTool({
+              ...(provider === undefined ? {} : { provider }),
+              ...(defaultCount === undefined ? {} : { defaultCount }),
+            }),
+          ],
         }
-        return { tools }
+      },
+    },
+    webfetch: {
+      description: 'fetch_page：抓取网页正文，需要 network 权限',
+      build: config => {
+        rejectUnknownKeys(config, ['outputLimit'], 'webfetch')
+        const outputLimit = numberOf(config, 'outputLimit')
+        return { tools: [createFetchPageTool(outputLimit === undefined ? {} : { outputLimit })] }
       },
     },
     subagent: {
@@ -143,6 +149,7 @@ export const SHIPPED_PRESETS: readonly PresetDefinition[] = [
       },
       { name: 'filesystem', config: { read: true, write: true } },
       { name: 'websearch', config: { defaultCount: 5 } },
+      { name: 'webfetch', config: {} },
     ],
   },
   {
@@ -164,7 +171,8 @@ export const SHIPPED_PRESETS: readonly PresetDefinition[] = [
         },
       },
       { name: 'filesystem', config: { read: true, write: false } },
-      { name: 'websearch', config: { defaultCount: 8, fetch: true } },
+      { name: 'websearch', config: { defaultCount: 8 } },
+      { name: 'webfetch', config: {} },
     ],
   },
   {
@@ -183,6 +191,7 @@ export const SHIPPED_PRESETS: readonly PresetDefinition[] = [
       { name: 'filesystem', config: { read: true, write: false } },
       // 保留声明但关掉：看得见这个能力存在，只是没启用。
       { name: 'websearch', id: 'websearch-off', disabled: true },
+      { name: 'webfetch', id: 'webfetch-off', disabled: true },
     ],
   },
   {

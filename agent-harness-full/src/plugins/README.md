@@ -9,7 +9,9 @@
 | 目录 | 出口 | 说明 |
 | --- | --- | --- |
 | `filesystem/` | `createFilesystemTools(config)` | `list_dir` / `read_file` / `write_file`。路径一律解析并限制在 `root` 内；`read`、`write` 两个开关决定给不给读、给不给写，`outputLimit` 限制单次输出字符数。 |
-| `websearch/` | `createWebSearchTool(config)`、`createFetchPageTool(config)` | 联网搜索 `web-search` 与抓正文 `fetch_page`，权限都是 `network`。两者分别调用 DeepSeek 官方 `POST /v1/tools/search` 与 `POST /v1/tools/fetch`：搜索返回标题、链接与摘要，抓取返回 Markdown 正文。鉴权优先用 `DEEPSEEK_WEB_API_KEY`，未设置时回退 `DEEPSEEK_API_KEY`；基址可用 `DEEPSEEK_BASE_URL` 覆盖。`provider` 目前只支持 `deepseek`。 |
+| `websearch/` | `createWebSearchTool(config)` | 联网搜索 `web-search`，权限 `network`。调用 DeepSeek 官方 `POST /v1/tools/search`，返回标题、链接与摘要。鉴权优先用 `DEEPSEEK_WEB_API_KEY`，未设置时回退 `DEEPSEEK_API_KEY`；基址可用 `DEEPSEEK_BASE_URL` 覆盖。`provider` 目前只支持 `deepseek`。 |
+| `webfetch/` | `createFetchPageTool(config)`、`assertPublicHttpUrl(raw)` | 抓正文 `fetch_page`，权限 `network`。调用 DeepSeek 官方 `POST /v1/tools/fetch`，返回 Markdown 正文；只允许公网 http(s)，内网与回环地址在执行前就被拒绝。`outputLimit` 限制返回字符数。 |
+| `shared/` | 内部模块，不是插件 | `deepseek-web.ts` 放两个联网插件共用的鉴权、基址、错误提取与 JSON 请求逻辑，避免互相依赖或重复实现。 |
 | `subagent/` | `createSubagentTool(config)`、`setSubagentFactory()` | `subagent`：把子任务交给入口层注入的子 Agent 工厂，权限是 `subagent`。子 Agent 固定用 `research`（不含本工具），不会递归委派。 |
 | `preset/` | `createPresetRegistry()`、`PresetRegistry`、`loadPresetFiles()` | 能力集合的声明、装配与磁盘加载，见下节。 |
 

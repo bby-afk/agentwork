@@ -2,8 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import { Scope, ToolRegistry, type ToolDefinition } from '../src/index.ts'
+import { createFetchPageTool } from '../src/plugins/webfetch/index.ts'
 import {
-  createFetchPageTool,
   createWebSearchTool,
   renderResults,
   type SearchResult,

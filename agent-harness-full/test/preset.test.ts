@@ -275,9 +275,14 @@ test('目录条目自己校验 config', () => {
   assert.throws(() => catalog['persona']?.build({ prefix: '  ' }), /非空的 prefix/)
   assert.deepEqual(catalog['persona']?.build({ prefix: 'p' }).tools, [])
   assert.equal(
-    catalog['websearch']?.build({ fetch: false }).tools.map(tool => tool.name).join(','),
+    catalog['websearch']?.build({}).tools.map(tool => tool.name).join(','),
     'web-search',
   )
+  assert.equal(
+    catalog['webfetch']?.build({}).tools.map(tool => tool.name).join(','),
+    'fetch_page',
+  )
+  assert.throws(() => catalog['webfetch']?.build({ fetch: false }), /不支持配置项 fetch/)
 })
 
 test('联网 preset 的 persona 要求用 web-search / fetch_page 查证，且不提本地抓取库', () => {

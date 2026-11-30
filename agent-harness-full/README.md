@@ -29,7 +29,8 @@
 | [`src/core/tools`](src/core/tools/) | 工具契约、注册表与单次执行 |
 | [`src/plugins/preset`](src/plugins/preset/) | 能力集合的声明、装配、代际保留与会话绑定 |
 | [`src/plugins/filesystem`](src/plugins/filesystem/) | `list_dir` / `read_file` / `write_file`，路径限制在工作目录内 |
-| [`src/plugins/websearch`](src/plugins/websearch/) | `web-search` 与 `fetch_page`，调用 DeepSeek 官方 Search / Fetch 接口 |
+| [`src/plugins/websearch`](src/plugins/websearch/) | `web-search`，调用 DeepSeek 官方 Search 接口 |
+| [`src/plugins/webfetch`](src/plugins/webfetch/) | `fetch_page`，调用 DeepSeek 官方 Fetch 接口抓取网页正文 |
 | [`src/app/setup.ts`](src/app/setup.ts) | 应用装配：取注册表、按 preset 造 Agent、切换与重开 |
 | [`src/utils`](src/utils/) | 通用工具预留目录（当前为空） |
 | [`src/cli.ts`](src/cli.ts) | 交互式命令行入口，可被管道驱动 |
